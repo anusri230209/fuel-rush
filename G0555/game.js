@@ -3,13 +3,13 @@
  *  FUEL RUSH
  *  Project Code : G0555
  *  Theme        : Fuel Routing (optional dangerous side routes for fuel)
- *  Phase        : Phase 01 of 20 — Project Setup & Working Start
+ *  Phase        : Phase 02 of 20 — Canvas Layout (960x540 & Pointer Mapping)
  * ============================================================================
  *
  *  20-PHASE ROADMAP (G0555 / fuel routing):
  *   01 [DONE] Project setup (index.html, style.css, game.js), Canvas, 2 levels, Start flow
- *   02 [NEXT] Track spline smoothing & shoulder curb refinement
- *   03 [ ]    Car steering & drift physics tuning
+ *   02 [DONE] Canvas layout: 960x540 logical fit, reserved instruction/retry bar, pointer mapping
+ *   03 [NEXT] Car steering & drift physics tuning
  *   04 [ ]    Side-route fork signage & entry speed zones
  *   05 [ ]    Fuel consumption model (throttle / idle / boost)
  *   06 [ ]    Fuel can spawn pacing & respawn feedback
@@ -34,10 +34,10 @@
   'use strict';
 
   // --------------------------------------------------------------------------
-  // PHASE 01: Core Constants & Canvas Setup
+  // PHASE 02: Core Constants & 960x540 Logical Canvas Setup
   // --------------------------------------------------------------------------
-  const LOGICAL_WIDTH = 1100;
-  const LOGICAL_HEIGHT = 680;
+  const LOGICAL_WIDTH = 960;
+  const LOGICAL_HEIGHT = 540;
   const MAX_DT = 0.05;
   const FIXED_STORAGE_PREFIX = 'fuelrush_g0555_best_';
 
@@ -68,6 +68,8 @@
     muteBtn: document.getElementById('muteBtn'),
     pauseBtn: document.getElementById('pauseBtn'),
     restartBtn: document.getElementById('restartBtn'),
+    barRetryBtn: document.getElementById('barRetryBtn'),
+    pointerCoords: document.getElementById('pointerCoords'),
     routeAlert: document.getElementById('routeAlert'),
     routeAlertText: document.getElementById('routeAlertText'),
     startOverlay: document.getElementById('startOverlay'),
@@ -89,6 +91,38 @@
     resBest: document.getElementById('resBest'),
     levelPills: Array.from(document.querySelectorAll('.level-pill')),
   };
+
+  // --------------------------------------------------------------------------
+  // PHASE 02: Pointer Coordinate Mapping (via Bounding Client Rect)
+  // --------------------------------------------------------------------------
+  function clientToCanvas(clientX, clientY) {
+    const rect = canvas.getBoundingClientRect();
+    if (rect.width <= 0 || rect.height <= 0) {
+      return { x: 0, y: 0, inside: false };
+    }
+    const x = ((clientX - rect.left) / rect.width) * LOGICAL_WIDTH;
+    const y = ((clientY - rect.top) / rect.height) * LOGICAL_HEIGHT;
+    const inside = x >= 0 && x <= LOGICAL_WIDTH && y >= 0 && y <= LOGICAL_HEIGHT;
+    return {
+      x: clamp(x, 0, LOGICAL_WIDTH),
+      y: clamp(y, 0, LOGICAL_HEIGHT),
+      rawX: x,
+      rawY: y,
+      inside,
+    };
+  }
+
+  function updatePointerReadout(pt) {
+    if (!ui.pointerCoords) return;
+    if (!pt || !pt.inside) {
+      ui.pointerCoords.textContent = 'PTR: ---, ---';
+      return;
+    }
+    ui.pointerCoords.textContent = `PTR: ${Math.round(pt.x)}, ${Math.round(pt.y)}`;
+  }
+
+  // Expose read-only mapper helper for layout / corner verification tests
+  window.__FUEL_RUSH_MAP_POINTER__ = clientToCanvas;
 
   // --------------------------------------------------------------------------
   // Geometry Helpers (Polyline Signed Distance)
@@ -259,7 +293,7 @@
       fuelDrainBase: 3.7,
       fuelDrainIdle: 1.0,
       fuelDrainBoost: 6.4,
-      maxSpeed: 315,
+      maxSpeed: 285,
       nightMode: false,
       palette: {
         groundA: '#c98b5b',
@@ -276,52 +310,52 @@
         sideBorder: '#f59e0b',
         centerLabel: 'CANYON BYPASS',
       },
-      startPos: { x: 525, y: 140, angle: 0 },
-      finishLine: { x: 550, y: 140, halfLen: 64, vertical: true },
-      mainHalfWidth: 54,
+      startPos: { x: 455, y: 92, angle: 0 },
+      finishLine: { x: 480, y: 92, halfLen: 52, vertical: true },
+      mainHalfWidth: 44,
       mainLoop: [
-        [265, 140],
-        [550, 140],
-        [835, 142],
-        [948, 215],
-        [960, 345],
-        [925, 482],
-        [812, 558],
-        [550, 565],
-        [288, 558],
-        [176, 482],
-        [140, 345],
-        [152, 215],
+        [230, 92],
+        [480, 92],
+        [730, 94],
+        [832, 152],
+        [848, 270],
+        [820, 392],
+        [718, 444],
+        [480, 448],
+        [242, 444],
+        [140, 392],
+        [112, 270],
+        [128, 152],
       ],
       checkpoints: [
-        { x: 900, y: 345, radius: 135 },
-        { x: 550, y: 505, radius: 135 },
-        { x: 205, y: 345, radius: 135 },
+        { x: 785, y: 270, radius: 125 },
+        { x: 480, y: 402, radius: 120 },
+        { x: 176, y: 270, radius: 125 },
       ],
       sideRoutes: [
         {
           id: 'east-chute',
           name: 'East Fuel Chute',
-          halfWidth: 31,
+          halfWidth: 26,
           points: [
-            [892, 178],
-            [812, 275],
-            [822, 412],
-            [882, 514],
+            [786, 126],
+            [712, 212],
+            [722, 326],
+            [776, 408],
           ],
           fuelNodes: [
-            { x: 816, y: 298, amount: 24, bonus: 150 },
-            { x: 830, y: 422, amount: 24, bonus: 150 },
+            { x: 716, y: 232, amount: 24, bonus: 150 },
+            { x: 728, y: 334, amount: 24, bonus: 150 },
           ],
-          oilPatches: [{ x: 822, y: 360, rx: 28, ry: 18, angle: 1.4 }],
+          oilPatches: [{ x: 720, y: 282, rx: 23, ry: 15, angle: 1.4 }],
           hazards: [
             {
               type: 'sweeper',
-              ax: 778,
-              ay: 350,
-              bx: 866,
-              by: 350,
-              radius: 15,
+              ax: 682,
+              ay: 274,
+              bx: 758,
+              by: 274,
+              radius: 13,
               speed: 1.9,
               phase: 0.4,
             },
@@ -330,26 +364,26 @@
         {
           id: 'south-trench',
           name: 'South Mesa Trench',
-          halfWidth: 31,
+          halfWidth: 26,
           points: [
-            [745, 560],
-            [648, 444],
-            [452, 444],
-            [355, 560],
+            [666, 445],
+            [576, 356],
+            [384, 356],
+            [294, 445],
           ],
           fuelNodes: [
-            { x: 615, y: 446, amount: 25, bonus: 180 },
-            { x: 482, y: 446, amount: 25, bonus: 180 },
+            { x: 544, y: 358, amount: 25, bonus: 180 },
+            { x: 416, y: 358, amount: 25, bonus: 180 },
           ],
-          oilPatches: [{ x: 550, y: 446, rx: 34, ry: 17, angle: 0 }],
+          oilPatches: [{ x: 480, y: 358, rx: 28, ry: 14, angle: 0 }],
           hazards: [
             {
               type: 'sweeper',
-              ax: 550,
-              ay: 414,
-              bx: 550,
-              by: 480,
-              radius: 15,
+              ax: 480,
+              ay: 330,
+              bx: 480,
+              by: 386,
+              radius: 13,
               speed: 2.3,
               phase: 1.1,
             },
@@ -358,26 +392,26 @@
         {
           id: 'west-rim',
           name: 'West Canyon Rim',
-          halfWidth: 30,
+          halfWidth: 25,
           points: [
-            [212, 508],
-            [282, 405],
-            [274, 274],
-            [214, 178],
+            [184, 408],
+            [244, 324],
+            [238, 214],
+            [182, 128],
           ],
           fuelNodes: [
-            { x: 278, y: 392, amount: 24, bonus: 150 },
-            { x: 272, y: 282, amount: 24, bonus: 150 },
+            { x: 242, y: 312, amount: 24, bonus: 150 },
+            { x: 238, y: 222, amount: 24, bonus: 150 },
           ],
-          oilPatches: [{ x: 278, y: 336, rx: 24, ry: 16, angle: 1.5 }],
+          oilPatches: [{ x: 241, y: 268, rx: 21, ry: 14, angle: 1.5 }],
           hazards: [
             {
               type: 'sweeper',
-              ax: 238,
-              ay: 336,
-              bx: 318,
-              by: 336,
-              radius: 14,
+              ax: 204,
+              ay: 268,
+              bx: 278,
+              by: 268,
+              radius: 12,
               speed: 2.0,
               phase: 2.5,
             },
@@ -385,17 +419,17 @@
         },
       ],
       props: [
-        { type: 'mesa', x: 550, y: 302, rx: 145, ry: 68 },
-        { type: 'mesa', x: 64, y: 66, rx: 46, ry: 28 },
-        { type: 'mesa', x: 1034, y: 62, rx: 52, ry: 30 },
-        { type: 'mesa', x: 1030, y: 620, rx: 56, ry: 32 },
-        { type: 'mesa', x: 66, y: 618, rx: 48, ry: 30 },
-        { type: 'scrub', x: 430, y: 272, r: 10 },
-        { type: 'scrub', x: 668, y: 335, r: 12 },
-        { type: 'scrub', x: 520, y: 650, r: 9 },
-        { type: 'scrub', x: 96, y: 285, r: 11 },
-        { type: 'scrub', x: 1035, y: 295, r: 10 },
-        { type: 'scrub', x: 1038, y: 468, r: 9 },
+        { type: 'mesa', x: 480, y: 240, rx: 132, ry: 56 },
+        { type: 'mesa', x: 52, y: 48, rx: 38, ry: 22 },
+        { type: 'mesa', x: 908, y: 48, rx: 40, ry: 22 },
+        { type: 'mesa', x: 908, y: 492, rx: 42, ry: 24 },
+        { type: 'mesa', x: 52, y: 492, rx: 38, ry: 22 },
+        { type: 'scrub', x: 374, y: 216, r: 9 },
+        { type: 'scrub', x: 584, y: 264, r: 10 },
+        { type: 'scrub', x: 465, y: 516, r: 8 },
+        { type: 'scrub', x: 46, y: 256, r: 9 },
+        { type: 'scrub', x: 916, y: 238, r: 9 },
+        { type: 'scrub', x: 918, y: 368, r: 8 },
       ],
     },
 
@@ -408,7 +442,7 @@
       fuelDrainBase: 4.35,
       fuelDrainIdle: 1.25,
       fuelDrainBoost: 7.4,
-      maxSpeed: 332,
+      maxSpeed: 300,
       nightMode: true,
       palette: {
         groundA: '#1d2430',
@@ -425,63 +459,63 @@
         sideBorder: '#fb7185',
         centerLabel: 'NIGHT REFINERY',
       },
-      startPos: { x: 525, y: 140, angle: 0 },
-      finishLine: { x: 550, y: 140, halfLen: 58, vertical: true },
-      mainHalfWidth: 48,
+      startPos: { x: 455, y: 92, angle: 0 },
+      finishLine: { x: 480, y: 92, halfLen: 48, vertical: true },
+      mainHalfWidth: 40,
       mainLoop: [
-        [258, 140],
-        [550, 140],
-        [848, 144],
-        [960, 218],
-        [925, 344],
-        [964, 472],
-        [846, 560],
-        [550, 565],
-        [256, 560],
-        [140, 468],
-        [182, 342],
-        [142, 222],
+        [228, 92],
+        [480, 92],
+        [734, 94],
+        [842, 152],
+        [812, 270],
+        [846, 388],
+        [734, 446],
+        [480, 450],
+        [226, 446],
+        [114, 388],
+        [148, 270],
+        [116, 152],
       ],
       checkpoints: [
-        { x: 880, y: 344, radius: 138 },
-        { x: 550, y: 500, radius: 138 },
-        { x: 222, y: 342, radius: 138 },
+        { x: 770, y: 270, radius: 122 },
+        { x: 480, y: 408, radius: 122 },
+        { x: 192, y: 270, radius: 122 },
       ],
       sideRoutes: [
         {
           id: 'pipe-alley',
           name: 'Pipe Alley Cut',
-          halfWidth: 28,
+          halfWidth: 24,
           points: [
-            [898, 174],
-            [808, 258],
-            [828, 344],
-            [806, 434],
-            [890, 520],
+            [786, 124],
+            [708, 198],
+            [728, 270],
+            [706, 344],
+            [782, 412],
           ],
           fuelNodes: [
-            { x: 814, y: 274, amount: 26, bonus: 220 },
-            { x: 812, y: 424, amount: 26, bonus: 220 },
+            { x: 712, y: 214, amount: 26, bonus: 220 },
+            { x: 712, y: 334, amount: 26, bonus: 220 },
           ],
-          oilPatches: [{ x: 826, y: 344, rx: 27, ry: 18, angle: 1.5 }],
+          oilPatches: [{ x: 726, y: 270, rx: 22, ry: 14, angle: 1.5 }],
           hazards: [
             {
               type: 'sweeper',
-              ax: 778,
-              ay: 318,
-              bx: 862,
-              by: 318,
-              radius: 14,
+              ax: 682,
+              ay: 244,
+              bx: 756,
+              by: 244,
+              radius: 12,
               speed: 2.55,
               phase: 0.2,
             },
             {
               type: 'sweeper',
-              ax: 858,
-              ay: 382,
-              bx: 778,
-              by: 382,
-              radius: 14,
+              ax: 754,
+              ay: 298,
+              bx: 682,
+              by: 298,
+              radius: 12,
               speed: 2.4,
               phase: 1.7,
             },
@@ -490,30 +524,30 @@
         {
           id: 'boiler-trench',
           name: 'Boiler Trench',
-          halfWidth: 28,
+          halfWidth: 24,
           points: [
-            [746, 560],
-            [652, 438],
-            [550, 456],
-            [448, 438],
-            [354, 560],
+            [664, 444],
+            [576, 352],
+            [480, 366],
+            [384, 352],
+            [296, 444],
           ],
           fuelNodes: [
-            { x: 628, y: 442, amount: 26, bonus: 240 },
-            { x: 472, y: 442, amount: 26, bonus: 240 },
+            { x: 552, y: 356, amount: 26, bonus: 240 },
+            { x: 408, y: 356, amount: 26, bonus: 240 },
           ],
           oilPatches: [
-            { x: 590, y: 448, rx: 25, ry: 15, angle: 0.2 },
-            { x: 510, y: 448, rx: 25, ry: 15, angle: -0.2 },
+            { x: 516, y: 360, rx: 21, ry: 13, angle: 0.2 },
+            { x: 444, y: 360, rx: 21, ry: 13, angle: -0.2 },
           ],
           hazards: [
             {
               type: 'sweeper',
-              ax: 550,
-              ay: 416,
-              bx: 550,
-              by: 486,
-              radius: 15,
+              ax: 480,
+              ay: 334,
+              bx: 480,
+              by: 392,
+              radius: 13,
               speed: 2.85,
               phase: 0.8,
             },
@@ -522,27 +556,27 @@
         {
           id: 'tanker-cut',
           name: 'Tanker Cut',
-          halfWidth: 28,
+          halfWidth: 24,
           points: [
-            [208, 516],
-            [292, 424],
-            [272, 340],
-            [290, 260],
-            [212, 178],
+            [176, 412],
+            [254, 336],
+            [234, 270],
+            [252, 204],
+            [176, 128],
           ],
           fuelNodes: [
-            { x: 286, y: 408, amount: 26, bonus: 220 },
-            { x: 286, y: 278, amount: 26, bonus: 220 },
+            { x: 248, y: 324, amount: 26, bonus: 220 },
+            { x: 248, y: 214, amount: 26, bonus: 220 },
           ],
-          oilPatches: [{ x: 276, y: 342, rx: 25, ry: 16, angle: 1.5 }],
+          oilPatches: [{ x: 238, y: 270, rx: 21, ry: 14, angle: 1.5 }],
           hazards: [
             {
               type: 'sweeper',
-              ax: 238,
-              ay: 342,
-              bx: 318,
-              by: 342,
-              radius: 14,
+              ax: 204,
+              ay: 270,
+              bx: 274,
+              by: 270,
+              radius: 12,
               speed: 2.65,
               phase: 2.1,
             },
@@ -550,13 +584,13 @@
         },
       ],
       props: [
-        { type: 'tank', x: 485, y: 292, r: 42 },
-        { type: 'tank', x: 610, y: 296, r: 36 },
-        { type: 'tank', x: 552, y: 245, r: 22 },
-        { type: 'tank', x: 64, y: 66, r: 28 },
-        { type: 'tank', x: 1034, y: 66, r: 30 },
-        { type: 'tank', x: 1032, y: 618, r: 32 },
-        { type: 'tank', x: 68, y: 616, r: 30 },
+        { type: 'tank', x: 424, y: 234, r: 34 },
+        { type: 'tank', x: 532, y: 238, r: 30 },
+        { type: 'tank', x: 482, y: 198, r: 18 },
+        { type: 'tank', x: 52, y: 48, r: 24 },
+        { type: 'tank', x: 908, y: 48, r: 24 },
+        { type: 'tank', x: 908, y: 492, r: 24 },
+        { type: 'tank', x: 52, y: 492, r: 24 },
       ],
     },
   ];
@@ -633,16 +667,23 @@
     goBannerTimer: 0,
     lastFrameTime: 0,
     car: {
-      x: 525,
-      y: 140,
+      x: 455,
+      y: 92,
       vx: 0,
       vy: 0,
       angle: 0,
       speed: 0,
       boosting: false,
-      prevX: 525,
-      prevY: 140,
+      prevX: 455,
+      prevY: 92,
     },
+    pointer: {
+      x: 0,
+      y: 0,
+      inside: false,
+      down: false,
+    },
+    pointerRipples: [],
     fuelCans: [],
     hazards: [],
     particles: [],
@@ -931,18 +972,34 @@
     // Center watermark label (positioned safely clear of side routes)
     bgCtx.save();
     bgCtx.textAlign = 'center';
-    const labelY = level.nightMode ? 372 : 300;
-    bgCtx.fillStyle = level.nightMode ? 'rgba(226, 232, 240, 0.45)' : 'rgba(58, 30, 14, 0.62)';
-    bgCtx.font = '800 18px Impact, "Arial Narrow", sans-serif';
-    bgCtx.fillText(p.centerLabel, 550, labelY);
-    bgCtx.font = '700 11px Consolas, monospace';
-    bgCtx.fillText('G0555 • TAKE SIDE ROUTES FOR FUEL', 550, labelY + 18);
+    const labelY = level.nightMode ? 304 : 238;
+    bgCtx.fillStyle = level.nightMode ? 'rgba(226, 232, 240, 0.5)' : 'rgba(58, 30, 14, 0.65)';
+    bgCtx.font = '800 17px Impact, "Arial Narrow", sans-serif';
+    bgCtx.fillText(p.centerLabel, LOGICAL_WIDTH / 2, labelY);
+    bgCtx.font = '700 10px Consolas, monospace';
+    bgCtx.fillText('G0555 • TAKE SIDE ROUTES FOR FUEL', LOGICAL_WIDTH / 2, labelY + 16);
     bgCtx.restore();
 
-    // Subtle track border vignette
-    bgCtx.strokeStyle = level.nightMode ? 'rgba(56, 189, 248, 0.25)' : 'rgba(245, 158, 11, 0.25)';
-    bgCtx.lineWidth = 4;
-    bgCtx.strokeRect(2, 2, LOGICAL_WIDTH - 4, LOGICAL_HEIGHT - 4);
+    // Subtle track border + corner calibration ticks (verify 960x540 bounds)
+    const borderCol = level.nightMode ? 'rgba(56, 189, 248, 0.35)' : 'rgba(245, 158, 11, 0.38)';
+    bgCtx.strokeStyle = borderCol;
+    bgCtx.lineWidth = 3;
+    bgCtx.strokeRect(1.5, 1.5, LOGICAL_WIDTH - 3, LOGICAL_HEIGHT - 3);
+
+    const tickLen = 18;
+    const inset = 6;
+    bgCtx.strokeStyle = level.nightMode ? 'rgba(125, 211, 252, 0.7)' : 'rgba(253, 230, 138, 0.75)';
+    bgCtx.lineWidth = 2;
+    bgCtx.beginPath();
+    // Top-left
+    bgCtx.moveTo(inset, inset + tickLen); bgCtx.lineTo(inset, inset); bgCtx.lineTo(inset + tickLen, inset);
+    // Top-right
+    bgCtx.moveTo(LOGICAL_WIDTH - inset - tickLen, inset); bgCtx.lineTo(LOGICAL_WIDTH - inset, inset); bgCtx.lineTo(LOGICAL_WIDTH - inset, inset + tickLen);
+    // Bottom-left
+    bgCtx.moveTo(inset, LOGICAL_HEIGHT - inset - tickLen); bgCtx.lineTo(inset, LOGICAL_HEIGHT - inset); bgCtx.lineTo(inset + tickLen, LOGICAL_HEIGHT - inset);
+    // Bottom-right
+    bgCtx.moveTo(LOGICAL_WIDTH - inset - tickLen, LOGICAL_HEIGHT - inset); bgCtx.lineTo(LOGICAL_WIDTH - inset, LOGICAL_HEIGHT - inset); bgCtx.lineTo(LOGICAL_WIDTH - inset, LOGICAL_HEIGHT - inset - tickLen);
+    bgCtx.stroke();
   }
 
   // --------------------------------------------------------------------------
@@ -1039,6 +1096,7 @@
     showOverlay(null);
     ui.pauseBtn.disabled = false;
     ui.restartBtn.disabled = false;
+    ui.barRetryBtn.disabled = false;
     audio.ensureContext();
     audio.startEngine();
     audio.playTone(440, 660, 0.14, 'triangle', 0.08);
@@ -1064,6 +1122,7 @@
     ui.pauseBtn.textContent = 'PAUSE';
     ui.pauseBtn.disabled = true;
     ui.restartBtn.disabled = true;
+    ui.barRetryBtn.disabled = true;
     ui.routeAlert.classList.add('hidden');
     loadLevel(state.levelIndex);
     showOverlay(ui.startOverlay);
@@ -1259,7 +1318,7 @@
     car.y += car.vy * dt;
 
     // Keep car inside canvas & smoothly bounce off outer barriers
-    const pad = 22;
+    const pad = 18;
     if (car.x < pad) { car.x = pad; car.vx = Math.abs(car.vx) * 0.45; }
     if (car.x > LOGICAL_WIDTH - pad) { car.x = LOGICAL_WIDTH - pad; car.vx = -Math.abs(car.vx) * 0.45; }
     if (car.y < pad) { car.y = pad; car.vy = Math.abs(car.vy) * 0.45; }
@@ -1268,7 +1327,7 @@
     // Soft containment bumper so you never drift across empty desert/refinery
     const mainOverflow = mainHit.dist - level.mainHalfWidth;
     const sideOverflow = bestSide ? bestSide.dist - bestSide.halfWidth : Infinity;
-    const worstAllowed = 26;
+    const worstAllowed = 22;
     if (Math.min(mainOverflow, sideOverflow) > worstAllowed) {
       const target = mainOverflow <= sideOverflow ? mainHit : bestSide;
       const dx = car.x - target.cx;
@@ -1297,32 +1356,32 @@
         : car.boosting
           ? 'rgba(245, 158, 11, 0.28)'
           : 'rgba(20, 20, 20, 0.28)';
-      const backX = car.x - nfx * 14;
-      const backY = car.y - nfy * 14;
-      skidCtx.fillRect(backX + nrx * 7 - 2, backY + nry * 7 - 2, 4, 4);
-      skidCtx.fillRect(backX - nrx * 7 - 2, backY - nry * 7 - 2, 4, 4);
+      const backX = car.x - nfx * 11;
+      const backY = car.y - nfy * 11;
+      skidCtx.fillRect(backX + nrx * 5.5 - 1.5, backY + nry * 5.5 - 1.5, 3, 3);
+      skidCtx.fillRect(backX - nrx * 5.5 - 1.5, backY - nry * 5.5 - 1.5, 3, 3);
     }
 
     if (car.boosting && Math.random() < 0.85) {
       state.particles.push({
-        x: car.x - nfx * 18 + (Math.random() - 0.5) * 6,
-        y: car.y - nfy * 18 + (Math.random() - 0.5) * 6,
-        vx: -nfx * 90 + (Math.random() - 0.5) * 35,
-        vy: -nfy * 90 + (Math.random() - 0.5) * 35,
+        x: car.x - nfx * 14 + (Math.random() - 0.5) * 5,
+        y: car.y - nfy * 14 + (Math.random() - 0.5) * 5,
+        vx: -nfx * 80 + (Math.random() - 0.5) * 30,
+        vy: -nfy * 80 + (Math.random() - 0.5) * 30,
         life: 0.22,
         maxLife: 0.22,
-        size: 5 + Math.random() * 3,
+        size: 4 + Math.random() * 2.5,
         color: Math.random() < 0.5 ? '#fbbf24' : '#f97316',
       });
     } else if (car.speed > 60 && Math.random() < 0.35) {
       state.particles.push({
-        x: car.x - nfx * 18,
-        y: car.y - nfy * 18,
-        vx: (Math.random() - 0.5) * 18,
-        vy: (Math.random() - 0.5) * 18,
+        x: car.x - nfx * 14,
+        y: car.y - nfy * 14,
+        vx: (Math.random() - 0.5) * 16,
+        vy: (Math.random() - 0.5) * 16,
         life: 0.35,
         maxLife: 0.35,
-        size: 3.5,
+        size: 3,
         color: 'rgba(220, 220, 220, 0.4)',
       });
     }
@@ -1362,7 +1421,7 @@
         continue;
       }
       const d = Math.hypot(car.x - can.x, car.y - can.y);
-      if (d <= 28) {
+      if (d <= 25) {
         can.active = false;
         can.respawnTimer = 8.5;
         state.fuel = Math.min(100, state.fuel + can.amount);
@@ -1378,7 +1437,7 @@
     for (const hz of state.hazards) {
       const dx = car.x - hz.x;
       const dy = car.y - hz.y;
-      const minDist = hz.radius + 14;
+      const minDist = hz.radius + 12;
       const dist = Math.hypot(dx, dy);
       if (dist < minDist && dist > 0.001) {
         const nx = dx / dist;
@@ -1637,44 +1696,44 @@
     // Drop shadow
     ctx.fillStyle = 'rgba(0, 0, 0, 0.42)';
     ctx.beginPath();
-    ctx.roundRect(-16, -9, 36, 22, 5);
+    ctx.roundRect(-13, -7, 29, 17, 4);
     ctx.fill();
 
     // Tires
     ctx.fillStyle = '#111827';
-    ctx.fillRect(-13, -12, 9, 4);
-    ctx.fillRect(5, -12, 9, 4);
-    ctx.fillRect(-13, 8, 9, 4);
-    ctx.fillRect(5, 8, 9, 4);
+    ctx.fillRect(-11, -10, 7, 3.5);
+    ctx.fillRect(4, -10, 7, 3.5);
+    ctx.fillRect(-11, 6.5, 7, 3.5);
+    ctx.fillRect(4, 6.5, 7, 3.5);
 
     // Main chassis
     ctx.fillStyle = state.level.nightMode ? '#38bdf8' : '#f59e0b';
     ctx.strokeStyle = '#18181b';
-    ctx.lineWidth = 2;
+    ctx.lineWidth = 1.8;
     ctx.beginPath();
-    ctx.roundRect(-17, -10, 34, 20, 6);
+    ctx.roundRect(-14, -8, 28, 16, 5);
     ctx.fill();
     ctx.stroke();
 
     // Racing stripe
     ctx.fillStyle = '#fefce8';
-    ctx.fillRect(-15, -2, 30, 4);
+    ctx.fillRect(-12, -1.6, 24, 3.2);
 
     // Cockpit windshield
     ctx.fillStyle = '#0f172a';
     ctx.beginPath();
-    ctx.roundRect(-6, -7, 13, 14, 3);
+    ctx.roundRect(-5, -5.5, 11, 11, 2.5);
     ctx.fill();
 
     // Headlights
     ctx.fillStyle = '#fef9c3';
-    ctx.fillRect(14, -7, 3, 4);
-    ctx.fillRect(14, 3, 3, 4);
+    ctx.fillRect(11, -5.5, 2.6, 3.2);
+    ctx.fillRect(11, 2.3, 2.6, 3.2);
 
     // Tail brake/boost glow
     ctx.fillStyle = car.boosting ? '#f97316' : '#ef4444';
-    ctx.fillRect(-18, -7, 2.5, 4);
-    ctx.fillRect(-18, 3, 2.5, 4);
+    ctx.fillRect(-15, -5.5, 2.2, 3.2);
+    ctx.fillRect(-15, 2.3, 2.2, 3.2);
 
     ctx.restore();
   }
@@ -1741,15 +1800,44 @@
       const vg = ctx.createRadialGradient(
         LOGICAL_WIDTH / 2,
         LOGICAL_HEIGHT / 2,
-        240,
+        200,
         LOGICAL_WIDTH / 2,
         LOGICAL_HEIGHT / 2,
-        660
+        560
       );
       vg.addColorStop(0, 'rgba(220, 38, 38, 0)');
       vg.addColorStop(1, `rgba(220, 38, 38, ${alpha.toFixed(3)})`);
       ctx.fillStyle = vg;
       ctx.fillRect(0, 0, LOGICAL_WIDTH, LOGICAL_HEIGHT);
+    }
+
+    // 10. Pointer click ripples (visual confirmation of rect-mapped coords)
+    if (state.pointerRipples.length > 0) {
+      ctx.save();
+      for (const rip of state.pointerRipples) {
+        const t = 1 - rip.life / rip.maxLife;
+        ctx.globalAlpha = clamp(rip.life / rip.maxLife, 0, 1);
+        ctx.strokeStyle = '#fde68a';
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        ctx.arc(rip.x, rip.y, 4 + t * 20, 0, Math.PI * 2);
+        ctx.stroke();
+      }
+      ctx.restore();
+    }
+
+    // Subtle reticle at mapped pointer when hovering canvas
+    if (state.pointer.inside) {
+      const px = state.pointer.x;
+      const py = state.pointer.y;
+      ctx.save();
+      ctx.strokeStyle = 'rgba(253, 230, 138, 0.55)';
+      ctx.lineWidth = 1.25;
+      ctx.beginPath();
+      ctx.moveTo(px - 6, py); ctx.lineTo(px + 6, py);
+      ctx.moveTo(px, py - 6); ctx.lineTo(px, py + 6);
+      ctx.stroke();
+      ctx.restore();
     }
 
     ctx.restore();
@@ -1773,13 +1861,50 @@
       updateHazards(dt);
     }
 
+    // Decay pointer click ripples in every active mode
+    for (let i = state.pointerRipples.length - 1; i >= 0; i--) {
+      state.pointerRipples[i].life -= dt;
+      if (state.pointerRipples[i].life <= 0) state.pointerRipples.splice(i, 1);
+    }
+
     render();
     requestAnimationFrame(tick);
   }
 
   // --------------------------------------------------------------------------
-  // Wire UI Events
+  // Wire UI & Pointer Mapping Events
   // --------------------------------------------------------------------------
+  canvas.addEventListener('pointermove', (e) => {
+    const pt = clientToCanvas(e.clientX, e.clientY);
+    state.pointer.x = pt.x;
+    state.pointer.y = pt.y;
+    state.pointer.inside = pt.inside;
+    updatePointerReadout(pt);
+  });
+
+  canvas.addEventListener('pointerdown', (e) => {
+    const pt = clientToCanvas(e.clientX, e.clientY);
+    state.pointer.x = pt.x;
+    state.pointer.y = pt.y;
+    state.pointer.inside = pt.inside;
+    state.pointer.down = true;
+    updatePointerReadout(pt);
+    state.pointerRipples.push({ x: pt.x, y: pt.y, life: 0.45, maxLife: 0.45 });
+  });
+
+  window.addEventListener('pointerup', () => {
+    state.pointer.down = false;
+  });
+
+  canvas.addEventListener('pointerleave', () => {
+    state.pointer.inside = false;
+    updatePointerReadout(state.pointer);
+  });
+
+  window.addEventListener('resize', () => {
+    updatePointerReadout(state.pointer);
+  });
+
   ui.levelPills.forEach((pill) => {
     pill.addEventListener('click', () => {
       const idx = parseInt(pill.dataset.level, 10) || 0;
@@ -1791,6 +1916,7 @@
   ui.pauseBtn.addEventListener('click', () => setPaused(state.mode === 'playing'));
   ui.resumeBtn.addEventListener('click', () => setPaused(false));
   ui.restartBtn.addEventListener('click', () => startRace(state.levelIndex));
+  ui.barRetryBtn.addEventListener('click', () => startRace(state.levelIndex));
   ui.pauseRestartBtn.addEventListener('click', () => startRace(state.levelIndex));
   ui.retryBtn.addEventListener('click', () => startRace(state.levelIndex));
   ui.nextLevelBtn.addEventListener('click', () => startRace(state.levelIndex + 1));
@@ -1798,7 +1924,7 @@
   ui.resultMenuBtn.addEventListener('click', returnToMenu);
   ui.muteBtn.addEventListener('click', toggleMute);
 
-  // Boot Phase 01 setup into live menu preview
+  // Boot Phase 02 layout into live menu preview
   loadLevel(0);
   showOverlay(ui.startOverlay);
   requestAnimationFrame(tick);

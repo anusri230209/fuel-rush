@@ -2,8 +2,8 @@
 <html lang="en">
 <head>
   <!--
-    FUEL RUSH — G0555 / Fuel Routing / Step 01 of 20
-    Phase 1: Project setup, HTML5 Canvas shell, dual-level selector, working start flow
+    FUEL RUSH — G0555 / Fuel Routing / Step 02 of 20
+    Phase 2: 960x540 logical canvas fit, reserved instruction/retry bar, pointer mapping
   -->
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
@@ -62,7 +62,7 @@
     <!-- Single-Screen Canvas Stage -->
     <main class="stage-wrap">
       <div class="canvas-frame">
-        <canvas id="gameCanvas" width="1100" height="680" aria-label="Fuel Rush racing canvas"></canvas>
+        <canvas id="gameCanvas" width="960" height="540" aria-label="Fuel Rush 960 by 540 racing canvas"></canvas>
 
         <!-- Dynamic floating route indicator -->
         <div id="routeAlert" class="route-alert hidden" aria-live="polite">
@@ -73,7 +73,7 @@
         <!-- START OVERLAY (Phase 1 Working Start) -->
         <section id="startOverlay" class="overlay visible" aria-label="Start game">
           <div class="overlay-card start-card">
-            <div class="eyebrow">G0555 &bull; FUEL ROUTING &bull; STEP 01 OF 20</div>
+            <div class="eyebrow">G0555 &bull; FUEL ROUTING &bull; STEP 02 OF 20</div>
             <h1 class="game-logo">FUEL<span>RUSH</span></h1>
             <p class="tagline">
               Stay fast on the main highway — or dive into narrow, hazard-filled
@@ -156,12 +156,21 @@
       </div>
     </main>
 
-    <!-- Slim Bottom Info Strip -->
-    <footer class="footer-strip">
-      <span><i class="swatch swatch-main"></i> Main Highway (Safe, No Fuel)</span>
-      <span><i class="swatch swatch-side"></i> Side Routes (Fuel Cans + Hazards)</span>
-      <span><i class="swatch swatch-oil"></i> Oil Slick</span>
-      <span class="footer-right">Phase 01 / 20 &bull; Vanilla JS &amp; HTML5 Canvas</span>
+    <!-- Reserved Bottom Space: Instructions, Legend, Pointer Readout & Retry -->
+    <footer class="footer-strip" aria-label="Instructions and retry bar">
+      <div class="footer-instructions">
+        <span class="footer-hint"><strong>DRIVE:</strong> <kbd>WASD</kbd>/<kbd>&uarr;&darr;&larr;&rarr;</kbd> &bull; <kbd>Shift</kbd> Boost &bull; Grab fuel in dangerous side routes</span>
+        <span class="footer-swatches">
+          <span><i class="swatch swatch-main"></i> Main</span>
+          <span><i class="swatch swatch-side"></i> Side (Fuel + Hazards)</span>
+          <span><i class="swatch swatch-oil"></i> Oil</span>
+        </span>
+      </div>
+      <div class="footer-controls">
+        <span id="pointerCoords" class="pointer-readout" title="Mapped 960x540 logical pointer coordinates">PTR: ---, ---</span>
+        <button id="barRetryBtn" class="footer-retry-btn" type="button" title="Retry Race (R)" disabled>RETRY</button>
+        <span class="footer-right">Phase 02 / 20 &bull; 960&times;540</span>
+      </div>
     </footer>
   </div>
 
