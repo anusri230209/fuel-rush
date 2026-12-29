@@ -3,7 +3,7 @@
  *  FUEL RUSH
  *  Project Code : G0555
  *  Theme        : Fuel Routing (optional dangerous side routes for fuel)
- *  Phase        : Phase 12 of 20 — Advanced Rules (Separate Level 2 Constraints)
+ *  Phase        : Phase 13 of 20 — Hazard Behaviour (Warning / Active / Recovery)
  * ============================================================================
  *
  *  20-PHASE ROADMAP (G0555 / fuel routing):
@@ -19,7 +19,8 @@
  *   10 [DONE] Level 1 test: fresh-load playthrough, first-hint/incorrect-action checks, scan-bay fix & README.md
  *   11 [DONE] Level 2 layout: separate config, NEXT button, competing arena hazard pattern & transient clear
  *   12 [DONE] Advanced rules: separate Level 2 constraints (reserve floor, +4u threat surcharge, camp surge drain)
- *   13 [NEXT] Risk-reward scoring combos & side-route bonuses
+ *   13 [DONE] Hazard behaviour: warning / active / recovery windows for competing hazards & reset restore
+ *   14 [NEXT] Low-fuel guidance indicator & critical warning cues
  *   05 [ ]    Fuel consumption model (throttle / idle / boost)
  *   06 [ ]    Fuel can spawn pacing & respawn feedback
  *   07 [ ]    Oil slick traction loss & skid particle polish
@@ -643,7 +644,7 @@
         { x: 480, y: 408, radius: 122 },
         { x: 192, y: 270, radius: 122 },
       ],
-      // Competing hazard layer sweeping ACROSS main highway chicanes (forces adaptive fuel routing)
+      // Competing hazard layer sweeping ACROSS main highway chicanes (warning -> active -> recovery)
       arenaHazards: [
         {
           id: 'arena_east_cross',
@@ -657,6 +658,7 @@
           radius: 12,
           speed: 2.15,
           phase: 0.6,
+          cycleOffset: 0.0,
         },
         {
           id: 'arena_south_cross',
@@ -670,6 +672,7 @@
           radius: 12,
           speed: 2.35,
           phase: 1.9,
+          cycleOffset: 1.8,
         },
         {
           id: 'arena_west_cross',
@@ -683,6 +686,7 @@
           radius: 12,
           speed: 2.5,
           phase: 0.9,
+          cycleOffset: 0.9,
         },
       ],
       sideRoutes: [
@@ -887,11 +891,50 @@
     return state.levelIndex === LEVEL_2_CONSTRAINTS.appliesToLevelId ? LEVEL_2_CONSTRAINTS : null;
   }
 
+  // --------------------------------------------------------------------------
+  // PHASE 13: Competing Hazard Behaviour Cycle (Warning -> Active -> Recovery)
+  // --------------------------------------------------------------------------
+  const HAZARD_CYCLE = Object.freeze({
+    warnDuration: 1.4,
+    activeDuration: 2.8,
+    recoveryDuration: 1.8,
+    totalDuration: 6.0,
+  });
+
+  function computeHazardPhase(cycleTime) {
+    const t = ((cycleTime % HAZARD_CYCLE.totalDuration) + HAZARD_CYCLE.totalDuration) % HAZARD_CYCLE.totalDuration;
+    if (t < HAZARD_CYCLE.warnDuration) {
+      return {
+        phase: 'warning',
+        isLethal: false,
+        progress: t / HAZARD_CYCLE.warnDuration,
+        localTime: t,
+      };
+    }
+    const activeEnd = HAZARD_CYCLE.warnDuration + HAZARD_CYCLE.activeDuration;
+    if (t < activeEnd) {
+      const local = t - HAZARD_CYCLE.warnDuration;
+      return {
+        phase: 'active',
+        isLethal: true,
+        progress: local / HAZARD_CYCLE.activeDuration,
+        localTime: local,
+      };
+    }
+    const local = t - activeEnd;
+    return {
+      phase: 'recovery',
+      isLethal: false,
+      progress: local / HAZARD_CYCLE.recoveryDuration,
+      localTime: local,
+    };
+  }
+
   function isCompetingThreatNear() {
     const c = getActiveConstraint();
     if (!c) return false;
     for (const hz of state.hazards) {
-      if (!hz.active || hz.pattern !== 'cross-lane') continue;
+      if (!hz.active || hz.pattern !== 'cross-lane' || !hz.isLethal) continue;
       if (Math.hypot(state.car.x - hz.x, state.car.y - hz.y) <= c.threatRadius) {
         return true;
       }
@@ -1819,6 +1862,10 @@
       respawnTimer: obj.respawnTimer || 0,
       cycleId: obj.cycleId || 1,
       lastCreditedCycleId: obj.lastCreditedCycleId || 0,
+      cycleTime: obj.cycleTime || 0,
+      behaviorPhase: obj.behaviorPhase || 'standby',
+      isLethal: !!obj.isLethal,
+      phaseProgress: obj.phaseProgress || 0,
     };
   }
 
@@ -1840,6 +1887,18 @@
       }
       if (typeof r.lastCreditedCycleId === 'number') {
         obj.lastCreditedCycleId = r.lastCreditedCycleId;
+      }
+      if (typeof r.cycleTime === 'number') {
+        obj.cycleTime = r.cycleTime;
+      }
+      if (typeof r.behaviorPhase === 'string') {
+        obj.behaviorPhase = r.behaviorPhase;
+      }
+      if (typeof r.isLethal === 'boolean') {
+        obj.isLethal = r.isLethal;
+      }
+      if (typeof r.phaseProgress === 'number') {
+        obj.phaseProgress = r.phaseProgress;
       }
     }
   }
@@ -1967,6 +2026,24 @@
       fuel: state.fuel,
     }),
   };
+  window.__FUEL_RUSH_HAZARDS__ = {
+    HAZARD_CYCLE,
+    computeHazardPhase,
+    updateHazards,
+    getHazards: () =>
+      state.hazards.map((h) => ({
+        id: h.id,
+        pattern: h.pattern || 'sweeper',
+        routeId: h.routeId,
+        active: h.active,
+        cycleTime: h.cycleTime || 0,
+        behaviorPhase: h.behaviorPhase,
+        isLethal: !!h.isLethal,
+        phaseProgress: h.phaseProgress || 0,
+        x: h.x,
+        y: h.y,
+      })),
+  };
 
   // --------------------------------------------------------------------------
   // Reset / Initialize Level Entities
@@ -2071,11 +2148,16 @@
           id: `hz_${state.level.code}_${sr.id}_${idx}`,
           kind: 'hazard_gate',
           tier,
+          pattern: 'sweeper',
           routeId: sr.id,
           shape: { type: 'circle', r: hz.radius },
           state: 'idle',
           active: startActive,
           respawnTimer: 0,
+          cycleTime: 0,
+          behaviorPhase: startActive ? 'active' : 'standby',
+          isLethal: startActive,
+          phaseProgress: 0,
           x: startActive ? (hz.ax + hz.bx) * 0.5 : hz.ax,
           y: startActive ? (hz.ay + hz.by) * 0.5 : hz.ay,
         };
@@ -2090,6 +2172,10 @@
       state.level.arenaHazards.forEach((hz, idx) => {
         const tier = hz.tier || 2;
         const startActive = tier === 1;
+        const openingCycleTime = hz.cycleOffset || 0;
+        const initPhase = startActive
+          ? computeHazardPhase(openingCycleTime)
+          : { phase: 'standby', isLethal: false, progress: 0 };
         const gate = {
           ...hz,
           id: hz.id || `arena_${state.level.code}_${idx}`,
@@ -2101,8 +2187,12 @@
           state: 'idle',
           active: startActive,
           respawnTimer: 0,
-          x: startActive ? (hz.ax + hz.bx) * 0.5 : hz.ax,
-          y: startActive ? (hz.ay + hz.by) * 0.5 : hz.ay,
+          cycleTime: openingCycleTime,
+          behaviorPhase: initPhase.phase,
+          isLethal: initPhase.isLethal,
+          phaseProgress: initPhase.progress,
+          x: hz.ax,
+          y: hz.ay,
         };
         gate.reset = snapshotObjectReset(gate);
         state.hazards.push(gate);
@@ -2281,6 +2371,16 @@
     for (const hz of state.hazards) {
       if (!hz.active) {
         hz.active = true;
+        if (hz.pattern === 'cross-lane') {
+          const p = computeHazardPhase(hz.cycleTime || 0);
+          hz.behaviorPhase = p.phase;
+          hz.isLethal = p.isLethal;
+          hz.phaseProgress = p.progress;
+        } else {
+          hz.behaviorPhase = 'active';
+          hz.isLethal = true;
+          hz.phaseProgress = 0;
+        }
         woken += 1;
         spawnBurst(hz.x, hz.y, '#fb7185', 10, 110);
       }
@@ -2407,8 +2507,40 @@
       if (!hz.active) {
         hz.x = hz.ax;
         hz.y = hz.ay;
+        hz.behaviorPhase = 'standby';
+        hz.isLethal = false;
+        hz.phaseProgress = 0;
         continue;
       }
+
+      if (hz.pattern === 'cross-lane') {
+        // PHASE 13: Deterministic Warning -> Active -> Recovery cycle
+        hz.cycleTime = ((hz.cycleTime || 0) + dt) % HAZARD_CYCLE.totalDuration;
+        const p = computeHazardPhase(hz.cycleTime);
+        hz.behaviorPhase = p.phase;
+        hz.isLethal = p.isLethal;
+        hz.phaseProgress = p.progress;
+
+        if (p.phase === 'warning') {
+          // Telegraphing at anchor bay — safe just before active interval
+          hz.x = hz.ax;
+          hz.y = hz.ay;
+        } else if (p.phase === 'active') {
+          // Smooth sweep across lane during lethal active window
+          const t = 0.5 - 0.5 * Math.cos(p.progress * Math.PI * 2);
+          hz.x = lerp(hz.ax, hz.bx, t);
+          hz.y = lerp(hz.ay, hz.by, t);
+        } else {
+          // Recovery window: parked back at anchor bay while cooling down
+          hz.x = hz.ax;
+          hz.y = hz.ay;
+        }
+        continue;
+      }
+
+      hz.behaviorPhase = 'active';
+      hz.isLethal = true;
+      hz.phaseProgress = 0;
       const t = 0.5 + 0.5 * Math.sin(state.worldTime * hz.speed + hz.phase);
       hz.x = lerp(hz.ax, hz.bx, t);
       hz.y = lerp(hz.ay, hz.by, t);
@@ -2678,9 +2810,10 @@
       tryCollectFuelCan(car, can);
     }
 
-    // 7. Moving hazard barrier collisions via EXACT sprite bounds (inactive later hazards do NOT collide)
+    // 7. Moving hazard barrier collisions via EXACT sprite bounds
+    // Inactive / warning / recovery hazards do NOT collide!
     for (const hz of state.hazards) {
-      if (!hz.active) continue;
+      if (!hz.active || !hz.isLethal) continue;
       const dx = car.x - hz.x;
       const dy = car.y - hz.y;
       const minDist = hz.radius + CAR_BOUNDS.halfWidth;
@@ -3212,6 +3345,66 @@
       return;
     }
 
+    // PHASE 13: Distinct WARNING telegraph & RECOVERY cooldown visuals for competing arena hazards
+    if (hz.pattern === 'cross-lane' && hz.behaviorPhase === 'warning') {
+      const blink = 0.5 + 0.5 * Math.sin(state.worldTime * 18);
+      ctx.strokeStyle = `rgba(251, 191, 36, ${0.45 + blink * 0.55})`;
+      ctx.lineWidth = 2.6;
+      ctx.beginPath();
+      ctx.arc(0, 0, hz.radius + 5 + blink * 4, 0, Math.PI * 2);
+      ctx.stroke();
+
+      // Shrinking telegraph countdown arc
+      const rem = 1 - (hz.phaseProgress || 0);
+      ctx.strokeStyle = '#fde047';
+      ctx.lineWidth = 3;
+      ctx.beginPath();
+      ctx.arc(0, 0, hz.radius + 2, -Math.PI / 2, -Math.PI / 2 + rem * Math.PI * 2);
+      ctx.stroke();
+
+      ctx.fillStyle = '#451a03';
+      ctx.strokeStyle = '#fbbf24';
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.arc(0, 0, hz.radius, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+
+      ctx.fillStyle = '#fef08a';
+      ctx.font = '800 6px Consolas, monospace';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText('WARN', 0, 0.5);
+      ctx.restore();
+      return;
+    }
+
+    if (hz.pattern === 'cross-lane' && hz.behaviorPhase === 'recovery') {
+      // Refilling cyan cooldown ring
+      const prog = hz.phaseProgress || 0;
+      ctx.strokeStyle = '#38bdf8';
+      ctx.lineWidth = 2.6;
+      ctx.beginPath();
+      ctx.arc(0, 0, hz.radius + 3, -Math.PI / 2, -Math.PI / 2 + prog * Math.PI * 2);
+      ctx.stroke();
+
+      ctx.fillStyle = '#0f172a';
+      ctx.strokeStyle = '#7dd3fc';
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.arc(0, 0, hz.radius, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+
+      ctx.fillStyle = '#bae6fd';
+      ctx.font = '800 6px Consolas, monospace';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText('COOL', 0, 0.5);
+      ctx.restore();
+      return;
+    }
+
     ctx.fillStyle = hz.state === 'selected' ? '#f43f5e' : hz.pattern === 'cross-lane' ? '#f97316' : '#fb7185';
     ctx.strokeStyle = hz.state === 'selected' ? '#fde047' : '#111827';
     ctx.lineWidth = 2.5;
@@ -3585,7 +3778,7 @@
     });
   });
 
-  // Boot Phase 12 (separate Level 2 advanced constraints + untouched Level 1) into live menu preview
+  // Boot Phase 13 (warning/active/recovery competing hazard cycle) into live menu preview
   loadLevel(0);
   showOverlay(ui.startOverlay);
   requestAnimationFrame(tick);
