@@ -3,7 +3,7 @@
  *  FUEL RUSH
  *  Project Code : G0555
  *  Theme        : Fuel Routing (optional dangerous side routes for fuel)
- *  Phase        : Phase 09 of 20 — Results & Retry (Explicit Reason & Clean R Reset)
+ *  Phase        : Phase 10 of 20 — Level 1 Playtest, Blocker Fix & README
  * ============================================================================
  *
  *  20-PHASE ROADMAP (G0555 / fuel routing):
@@ -16,7 +16,8 @@
  *   07 [DONE] Interaction tests: exact sprite-bound SAT pickup, near-miss, held input & double-credit guard
  *   08 [DONE] HUD: compact Level 1 HUD, live goal progress bar, elapsed time (no countdown), freeze on completion
  *   09 [DONE] Results & retry: winnable L1 check, explicit result reason, voluntary retry & clean R reset
- *   10 [NEXT] Level 1 environmental storytelling (Canyon Bypass props)
+ *   10 [DONE] Level 1 test: fresh-load playthrough, first-hint/incorrect-action checks, scan-bay fix & README.md
+ *   11 [NEXT] Level 2 environmental storytelling & Night Refinery progression
  *   05 [ ]    Fuel consumption model (throttle / idle / boost)
  *   06 [ ]    Fuel can spawn pacing & respawn feedback
  *   07 [ ]    Oil slick traction loss & skid particle polish
@@ -898,10 +899,16 @@
       spawnPopup(state.car.x, state.car.y - 22, `PULSE -${def.cost}u → ${Math.floor(state.fuel)}u`, '#fde68a');
       audio.playTone(260, 540, 0.14, 'triangle', 0.08);
     } else if (tx.actionId === 'fuel_scan') {
+      // Prefer active fuel cans inside the currently selected side-route bay; fall back to globally nearest
+      const activePool = state.fuelCans.filter((c) => c.active);
+      const bayPool = state.selectedRouteId
+        ? activePool.filter((c) => c.routeId === state.selectedRouteId)
+        : [];
+      const searchPool = bayPool.length > 0 ? bayPool : activePool;
+
       let nearest = null;
       let bestDist = Infinity;
-      for (const can of state.fuelCans) {
-        if (!can.active) continue;
+      for (const can of searchPool) {
         const d = Math.hypot(can.x - state.car.x, can.y - state.car.y);
         if (d < bestDist) {
           bestDist = d;
@@ -3330,7 +3337,7 @@
     });
   });
 
-  // Boot Phase 09 results & retry into live menu preview
+  // Boot Phase 10 verified Level 1 into live menu preview
   loadLevel(0);
   showOverlay(ui.startOverlay);
   requestAnimationFrame(tick);
