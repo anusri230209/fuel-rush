@@ -3,7 +3,7 @@
  *  FUEL RUSH
  *  Project Code : G0555
  *  Theme        : Fuel Routing (optional dangerous side routes for fuel)
- *  Phase        : Phase 10 of 20 — Level 1 Playtest, Blocker Fix & README
+ *  Phase        : Phase 11 of 20 — Level 2 Layout (Separate Config & Competing Hazards)
  * ============================================================================
  *
  *  20-PHASE ROADMAP (G0555 / fuel routing):
@@ -17,7 +17,8 @@
  *   08 [DONE] HUD: compact Level 1 HUD, live goal progress bar, elapsed time (no countdown), freeze on completion
  *   09 [DONE] Results & retry: winnable L1 check, explicit result reason, voluntary retry & clean R reset
  *   10 [DONE] Level 1 test: fresh-load playthrough, first-hint/incorrect-action checks, scan-bay fix & README.md
- *   11 [NEXT] Level 2 environmental storytelling & Night Refinery progression
+ *   11 [DONE] Level 2 layout: separate config, NEXT button, competing arena hazard pattern & transient clear
+ *   12 [NEXT] Headlight cones & twilight contrast pass
  *   05 [ ]    Fuel consumption model (throttle / idle / boost)
  *   06 [ ]    Fuel can spawn pacing & respawn feedback
  *   07 [ ]    Oil slick traction loss & skid particle polish
@@ -592,7 +593,7 @@
       ],
     },
 
-    // --- LEVEL 2: Night Shift Refinery ---
+    // --- LEVEL 2: Separate Night Refinery Config with Competing Arena Hazard Layer ---
     {
       id: 1,
       code: 'L2',
@@ -603,6 +604,7 @@
       fuelDrainBoost: 7.4,
       maxSpeed: 300,
       nightMode: true,
+      hasCompetingHazards: true,
       palette: {
         groundA: '#1d2430',
         groundB: '#161b24',
@@ -639,6 +641,48 @@
         { x: 770, y: 270, radius: 122 },
         { x: 480, y: 408, radius: 122 },
         { x: 192, y: 270, radius: 122 },
+      ],
+      // Competing hazard layer sweeping ACROSS main highway chicanes (forces adaptive fuel routing)
+      arenaHazards: [
+        {
+          id: 'arena_east_cross',
+          type: 'sweeper',
+          pattern: 'cross-lane',
+          tier: 1,
+          ax: 776,
+          ay: 270,
+          bx: 848,
+          by: 270,
+          radius: 12,
+          speed: 2.15,
+          phase: 0.6,
+        },
+        {
+          id: 'arena_south_cross',
+          type: 'sweeper',
+          pattern: 'cross-lane',
+          tier: 1,
+          ax: 480,
+          ay: 416,
+          bx: 480,
+          by: 484,
+          radius: 12,
+          speed: 2.35,
+          phase: 1.9,
+        },
+        {
+          id: 'arena_west_cross',
+          type: 'sweeper',
+          pattern: 'cross-lane',
+          tier: 2,
+          ax: 112,
+          ay: 270,
+          bx: 184,
+          by: 270,
+          radius: 12,
+          speed: 2.5,
+          phase: 0.9,
+        },
       ],
       sideRoutes: [
         {
@@ -1609,6 +1653,29 @@
         bgCtx.fillStyle = '#fbbf24';
         bgCtx.fillRect(wx, 266, 7, 6);
       }
+
+      // Level 2 competing hazard warning bands along main-highway drone corridors
+      if (Array.isArray(level.arenaHazards) && level.arenaHazards.length > 0) {
+        for (const ah of level.arenaHazards) {
+          bgCtx.save();
+          bgCtx.strokeStyle = 'rgba(251, 113, 133, 0.24)';
+          bgCtx.lineWidth = ah.radius * 2 + 8;
+          bgCtx.lineCap = 'round';
+          bgCtx.beginPath();
+          bgCtx.moveTo(ah.ax, ah.ay);
+          bgCtx.lineTo(ah.bx, ah.by);
+          bgCtx.stroke();
+
+          bgCtx.strokeStyle = 'rgba(251, 191, 36, 0.55)';
+          bgCtx.lineWidth = 1.5;
+          bgCtx.setLineDash([6, 6]);
+          bgCtx.beginPath();
+          bgCtx.moveTo(ah.ax, ah.ay);
+          bgCtx.lineTo(ah.bx, ah.by);
+          bgCtx.stroke();
+          bgCtx.restore();
+        }
+      }
     }
     bgCtx.restore();
 
@@ -1808,6 +1875,7 @@
   };
   window.__FUEL_RUSH_RESULTS__ = {
     cleanResetAndRestart,
+    goToNextLevel,
     getResult: () => ({
       mode: state.mode,
       outcome: state.resultOutcome,
@@ -1934,6 +2002,31 @@
       });
     }
 
+    // Layer competing main-highway arena hazards (Level 2 only — Level 1 stays unchanged!)
+    if (Array.isArray(state.level.arenaHazards)) {
+      state.level.arenaHazards.forEach((hz, idx) => {
+        const tier = hz.tier || 2;
+        const startActive = tier === 1;
+        const gate = {
+          ...hz,
+          id: hz.id || `arena_${state.level.code}_${idx}`,
+          kind: 'hazard_gate',
+          tier,
+          pattern: hz.pattern || 'cross-lane',
+          routeId: 'main_highway',
+          shape: { type: 'circle', r: hz.radius },
+          state: 'idle',
+          active: startActive,
+          respawnTimer: 0,
+          x: startActive ? (hz.ax + hz.bx) * 0.5 : hz.ax,
+          y: startActive ? (hz.ay + hz.by) * 0.5 : hz.ay,
+        };
+        gate.reset = snapshotObjectReset(gate);
+        state.hazards.push(gate);
+        state.interactiveObjects.push(gate);
+      });
+    }
+
     // Reset car to start line
     const sp = state.level.startPos;
     state.car = {
@@ -1986,6 +2079,8 @@
     }
     state.particles = [];
     state.popups = [];
+    state.pointerRipples = [];
+    state.pointer.down = false;
 
     // Update level pill visuals
     ui.levelPills.forEach((pill, i) => {
@@ -2038,6 +2133,29 @@
       elapsed: state.elapsed,
       score: state.score,
       hudFrozen: state.hudFrozen,
+    };
+  }
+
+  // PHASE 11: Clean transition to next level (clears all transient state)
+  function goToNextLevel() {
+    const nextIdx = Math.min(LEVELS.length - 1, state.levelIndex + 1);
+    clearHeldInputs();
+    state.particles = [];
+    state.popups = [];
+    state.pointerRipples = [];
+    state.selectedObjectId = null;
+    state.selectedRouteId = null;
+    state.hudFrozen = false;
+    state.hudSnapshot = null;
+    state.resultOutcome = null;
+    state.resultReason = '';
+    startRace(nextIdx);
+    return {
+      ok: true,
+      levelIndex: state.levelIndex,
+      levelCode: state.level.code,
+      hasCompetingHazards: !!state.level.hasCompetingHazards,
+      arenaHazardCount: Array.isArray(state.level.arenaHazards) ? state.level.arenaHazards.length : 0,
     };
   }
 
@@ -2976,7 +3094,7 @@
       return;
     }
 
-    ctx.fillStyle = hz.state === 'selected' ? '#f43f5e' : '#fb7185';
+    ctx.fillStyle = hz.state === 'selected' ? '#f43f5e' : hz.pattern === 'cross-lane' ? '#f97316' : '#fb7185';
     ctx.strokeStyle = hz.state === 'selected' ? '#fde047' : '#111827';
     ctx.lineWidth = 2.5;
     ctx.beginPath();
@@ -2984,15 +3102,27 @@
     ctx.fill();
     ctx.stroke();
 
-    // Hazard X stripes
-    ctx.strokeStyle = '#fef08a';
-    ctx.lineWidth = 2.8;
-    ctx.beginPath();
-    ctx.moveTo(-5.5, -5.5);
-    ctx.lineTo(5.5, 5.5);
-    ctx.moveTo(5.5, -5.5);
-    ctx.lineTo(-5.5, 5.5);
-    ctx.stroke();
+    if (hz.pattern === 'cross-lane') {
+      // Competing cross-lane arena drone: distinct amber diamond marker
+      ctx.fillStyle = '#fef08a';
+      ctx.beginPath();
+      ctx.moveTo(0, -6);
+      ctx.lineTo(6, 0);
+      ctx.lineTo(0, 6);
+      ctx.lineTo(-6, 0);
+      ctx.closePath();
+      ctx.fill();
+    } else {
+      // Side-route sweeper: X stripes
+      ctx.strokeStyle = '#fef08a';
+      ctx.lineWidth = 2.8;
+      ctx.beginPath();
+      ctx.moveTo(-5.5, -5.5);
+      ctx.lineTo(5.5, 5.5);
+      ctx.moveTo(5.5, -5.5);
+      ctx.lineTo(-5.5, 5.5);
+      ctx.stroke();
+    }
 
     ctx.restore();
   }
@@ -3316,7 +3446,7 @@
   ui.barRetryBtn.addEventListener('click', () => cleanResetAndRestart('footer_retry'));
   ui.pauseRestartBtn.addEventListener('click', () => cleanResetAndRestart('pause_restart'));
   ui.retryBtn.addEventListener('click', () => cleanResetAndRestart('result_retry'));
-  ui.nextLevelBtn.addEventListener('click', () => startRace(state.levelIndex + 1));
+  ui.nextLevelBtn.addEventListener('click', goToNextLevel);
   ui.pauseMenuBtn.addEventListener('click', returnToMenu);
   ui.resultMenuBtn.addEventListener('click', returnToMenu);
   ui.muteBtn.addEventListener('click', toggleMute);
@@ -3337,7 +3467,7 @@
     });
   });
 
-  // Boot Phase 10 verified Level 1 into live menu preview
+  // Boot Phase 11 (Level 1 unchanged start + Level 2 competing hazard layout) into live menu preview
   loadLevel(0);
   showOverlay(ui.startOverlay);
   requestAnimationFrame(tick);
