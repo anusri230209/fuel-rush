@@ -3,7 +3,7 @@
  *  FUEL RUSH
  *  Project Code : G0555
  *  Theme        : Fuel Routing (optional dangerous side routes for fuel)
- *  Phase        : Phase 18 of 20 — Level Flow (Start → L1 → Next → L2 → Win/Loss → Play Again)
+ *  Phase        : Phase 19 of 20 — Regression Tests (L1 & L2 End-to-End Verification)
  * ============================================================================
  *
  *  20-PHASE ROADMAP (G0555 / fuel routing):
@@ -25,7 +25,8 @@
  *   16 [DONE] Motion feedback: success outline, invalid-action cue, aligned bounds & reduced-motion support
  *   17 [DONE] Sound cues: distinguishable Web Audio cues, user-gesture unlock, mute & visual equivalents
  *   18 [DONE] Level flow: full Start -> L1 -> Next -> L2 -> Win/Loss -> Retry/Play Again + single-loop lock
- *   19 [NEXT] HUD responsiveness & accessibility polish
+ *   19 [DONE] Regression tests: sequential L1+L2 suite (inputs, bounds, failure, 3 restarts, mute, reduced motion)
+ *   20 [NEXT] Final balancing, QA pass & release prep
  *   19 [ ]    HUD responsiveness & accessibility polish
  *   20 [ ]    Final balancing, QA pass & release prep
  * ============================================================================
@@ -4314,7 +4315,7 @@
     });
   });
 
-  // Boot Phase 18 (complete level flow & single-loop guarantee) into live menu preview
+  // Boot Phase 19 (regression-verified L1 & L2) into live menu preview
   loadLevel(0);
   showOverlay(ui.startOverlay);
   bootMainLoop();
