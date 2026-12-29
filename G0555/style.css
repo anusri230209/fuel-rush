@@ -1,6 +1,6 @@
 /*
- * FUEL RUSH — G0555 / Fuel Routing / Step 04 of 20
- * Phase 4: Interactive object state readout & layout polish
+ * FUEL RUSH — G0555 / Fuel Routing / Step 05 of 20
+ * Phase 5: Unified keyboard/pointer binding strip, units & cost readout
  */
 
 :root {
@@ -663,6 +663,75 @@ kbd {
   flex-shrink: 0;
 }
 
+.action-bar {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: nowrap;
+  min-width: 0;
+}
+
+.bind-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 4px 8px;
+  border-radius: 6px;
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  background: rgba(255, 255, 255, 0.05);
+  color: var(--text-main);
+  font-family: var(--font-mono);
+  font-size: 0.66rem;
+  font-weight: 700;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: background 100ms ease, border-color 100ms ease, transform 70ms ease;
+}
+
+.bind-btn kbd {
+  font-size: 0.6rem;
+  padding: 0 4px;
+}
+
+.bind-btn:hover {
+  background: rgba(245, 158, 11, 0.18);
+  border-color: var(--accent);
+}
+
+.bind-btn.selected,
+.bind-btn.held {
+  background: rgba(56, 189, 248, 0.2);
+  border-color: #38bdf8;
+  color: #e0f2fe;
+}
+
+.bind-btn.action-primary {
+  border-color: rgba(245, 158, 11, 0.55);
+  background: rgba(245, 158, 11, 0.14);
+}
+
+.cost-tag {
+  font-style: normal;
+  font-size: 0.6rem;
+  color: #94a3b8;
+}
+
+.cost-tag.cost-fuel {
+  color: #fde68a;
+}
+
+.units-readout {
+  padding: 3px 8px;
+  border-radius: 5px;
+  background: rgba(28, 22, 14, 0.88);
+  border: 1px solid rgba(245, 158, 11, 0.45);
+  font-family: var(--font-mono);
+  font-size: 0.68rem;
+  font-weight: 800;
+  color: #fde68a;
+  white-space: nowrap;
+}
+
 .objects-readout {
   padding: 3px 8px;
   border-radius: 5px;
@@ -750,10 +819,10 @@ kbd {
   white-space: nowrap;
 }
 
-@media (max-width: 960px) {
+@media (max-width: 1080px) {
   .badge-level,
   .footer-right,
-  .footer-swatches {
+  .pointer-readout {
     display: none;
   }
 

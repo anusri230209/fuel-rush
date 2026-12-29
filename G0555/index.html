@@ -2,8 +2,8 @@
 <html lang="en">
 <head>
   <!--
-    FUEL RUSH — G0555 / Fuel Routing / Step 04 of 20
-    Phase 4: Interactive objects with position, shape, state (idle/selected/completed) & reset snapshot
+    FUEL RUSH — G0555 / Fuel Routing / Step 05 of 20
+    Phase 5: Unified keyboard & pointer controls, fuel unit/cost tracking, visible bindings & blur reset
   -->
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
@@ -85,7 +85,7 @@
         <!-- START OVERLAY (Phase 1 Working Start) -->
         <section id="startOverlay" class="overlay visible" aria-label="Start game">
           <div class="overlay-card start-card">
-            <div class="eyebrow">G0555 &bull; FUEL ROUTING &bull; STEP 04 OF 20</div>
+            <div class="eyebrow">G0555 &bull; FUEL ROUTING &bull; STEP 05 OF 20</div>
             <h1 class="game-logo">FUEL<span>RUSH</span></h1>
             <p class="tagline">
               Stay fast on the main highway — or dive into narrow, hazard-filled
@@ -110,10 +110,12 @@
             </div>
 
             <div class="controls-legend" aria-label="Controls">
-              <span><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> or <kbd>&uarr;</kbd><kbd>&larr;</kbd><kbd>&darr;</kbd><kbd>&rarr;</kbd> Drive</span>
-              <span><kbd>Shift</kbd> Turbo Boost</span>
-              <span><kbd>P</kbd> Pause</span>
-              <span><kbd>R</kbd> Restart</span>
+              <span><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd>/<kbd>&uarr;</kbd><kbd>&larr;</kbd><kbd>&darr;</kbd><kbd>&rarr;</kbd> Drive</span>
+              <span><kbd>1</kbd><kbd>2</kbd><kbd>3</kbd> Select Bay</span>
+              <span><kbd>Space</kbd> Pulse (-8u)</span>
+              <span><kbd>F</kbd> Scan (-2u)</span>
+              <span><kbd>Shift</kbd> Boost</span>
+              <span><kbd>R</kbd> Retry</span>
             </div>
           </div>
         </section>
@@ -168,21 +170,31 @@
       </div>
     </main>
 
-    <!-- Reserved Bottom Space: Instructions, Legend, Pointer Readout & Retry -->
-    <footer class="footer-strip" aria-label="Instructions and retry bar">
-      <div class="footer-instructions">
-        <span class="footer-hint"><strong>DRIVE:</strong> <kbd>WASD</kbd>/<kbd>&uarr;&darr;&larr;&rarr;</kbd> &bull; <kbd>Shift</kbd> Boost &bull; Grab fuel in dangerous side routes</span>
-        <span class="footer-swatches">
-          <span><i class="swatch swatch-main"></i> Main</span>
-          <span><i class="swatch swatch-side"></i> Side (Fuel + Hazards)</span>
-          <span><i class="swatch swatch-oil"></i> Oil</span>
-        </span>
+    <!-- Reserved Bottom Space: Unified Action Bindings, Units/Cost Readout, Pointer & Retry -->
+    <footer class="footer-strip" aria-label="Controls, bindings, and retry bar">
+      <div class="action-bar" role="group" aria-label="Bound fuel routing actions">
+        <button id="actBayABtn" class="bind-btn" type="button" data-action="select_route_a" title="Select East side route (Key: 1, Cost: 0u)">
+          <kbd>1</kbd> BAY A <em class="cost-tag">0u</em>
+        </button>
+        <button id="actBayBBtn" class="bind-btn" type="button" data-action="select_route_b" title="Select South side route (Key: 2, Cost: 0u)">
+          <kbd>2</kbd> BAY B <em class="cost-tag">0u</em>
+        </button>
+        <button id="actBayCBtn" class="bind-btn" type="button" data-action="select_route_c" title="Select West side route (Key: 3, Cost: 0u)">
+          <kbd>3</kbd> BAY C <em class="cost-tag">0u</em>
+        </button>
+        <button id="actPulseBtn" class="bind-btn action-primary" type="button" data-action="turbo_pulse" title="Turbo pulse burst (Key: Space, Cost: 8u)">
+          <kbd>SPACE</kbd> PULSE <em class="cost-tag cost-fuel">-8u</em>
+        </button>
+        <button id="actScanBtn" class="bind-btn" type="button" data-action="fuel_scan" title="Scan nearest active fuel can (Key: F, Cost: 2u)">
+          <kbd>F</kbd> SCAN <em class="cost-tag cost-fuel">-2u</em>
+        </button>
       </div>
       <div class="footer-controls">
-        <span id="objectsStatus" class="objects-readout" title="Completed / Total fuel pickups & active selection">OBJ: 0/6</span>
+        <span id="unitsCostReadout" class="units-readout" title="Available fuel units and selected action cost">AVAIL: 100u | COST: 8u</span>
+        <span id="objectsStatus" class="objects-readout" title="Completed / Total fuel pickups & active selection">OBJ: 0/15</span>
         <span id="pointerCoords" class="pointer-readout" title="Mapped 960x540 logical pointer coordinates">PTR: ---, ---</span>
         <button id="barRetryBtn" class="footer-retry-btn" type="button" title="Retry Race (R)" disabled>RETRY</button>
-        <span class="footer-right">Phase 04 / 20 &bull; Interactive Objects</span>
+        <span class="footer-right">05/20</span>
       </div>
     </footer>
   </div>

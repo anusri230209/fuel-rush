@@ -3,7 +3,7 @@
  *  FUEL RUSH
  *  Project Code : G0555
  *  Theme        : Fuel Routing (optional dangerous side routes for fuel)
- *  Phase        : Phase 04 of 20 — Interactive Objects (idle / selected / completed + reset)
+ *  Phase        : Phase 05 of 20 — Controls (Unified Keyboard & Pointer Bindings)
  * ============================================================================
  *
  *  20-PHASE ROADMAP (G0555 / fuel routing):
@@ -11,7 +11,8 @@
  *   02 [DONE] Canvas layout: 960x540 logical fit, reserved instruction/retry bar, pointer mapping
  *   03 [DONE] Scene art: Fuel Routing depot/pipelines, tutorial challenge, separated layers, inactive later hazards
  *   04 [DONE] Interactive objects: position, shape, state (idle/selected/completed), deterministic reset
- *   05 [NEXT] Fuel consumption model (throttle / idle / boost)
+ *   05 [DONE] Controls: unified keyboard & pointer action mapping, fuel units/cost tracking, blur clear
+ *   06 [NEXT] Fuel can spawn pacing & respawn feedback
  *   05 [ ]    Fuel consumption model (throttle / idle / boost)
  *   06 [ ]    Fuel can spawn pacing & respawn feedback
  *   07 [ ]    Oil slick traction loss & skid particle polish
@@ -70,6 +71,12 @@
     pauseBtn: document.getElementById('pauseBtn'),
     restartBtn: document.getElementById('restartBtn'),
     barRetryBtn: document.getElementById('barRetryBtn'),
+    actBayABtn: document.getElementById('actBayABtn'),
+    actBayBBtn: document.getElementById('actBayBBtn'),
+    actBayCBtn: document.getElementById('actBayCBtn'),
+    actPulseBtn: document.getElementById('actPulseBtn'),
+    actScanBtn: document.getElementById('actScanBtn'),
+    unitsCostReadout: document.getElementById('unitsCostReadout'),
     objectsStatus: document.getElementById('objectsStatus'),
     pointerCoords: document.getElementById('pointerCoords'),
     tutorialBar: document.getElementById('tutorialBar'),
@@ -617,9 +624,160 @@
   ];
 
   // --------------------------------------------------------------------------
-  // Input State
+  // PHASE 05: Unified Controls, Bindings, Fuel Unit/Cost Tracking & Blur Reset
   // --------------------------------------------------------------------------
+  const ACTIONS = {
+    select_route_a: { label: 'BAY A', key: '1', code: 'Digit1', cost: 0, routeIndex: 0 },
+    select_route_b: { label: 'BAY B', key: '2', code: 'Digit2', cost: 0, routeIndex: 1 },
+    select_route_c: { label: 'BAY C', key: '3', code: 'Digit3', cost: 0, routeIndex: 2 },
+    turbo_pulse: { label: 'PULSE', key: 'Space', code: 'Space', cost: 8, impulse: 115 },
+    fuel_scan: { label: 'SCAN', key: 'F', code: 'KeyF', cost: 2 },
+  };
+
+  const KEY_TO_ACTION = Object.freeze({
+    Digit1: 'select_route_a',
+    Digit2: 'select_route_b',
+    Digit3: 'select_route_c',
+    Space: 'turbo_pulse',
+    KeyF: 'fuel_scan',
+  });
+
   const keys = Object.create(null);
+
+  function syncHeldActionsFromKeys() {
+    state.controls.heldActions.forward = !!(keys.KeyW || keys.ArrowUp);
+    state.controls.heldActions.reverse = !!(keys.KeyS || keys.ArrowDown);
+    state.controls.heldActions.left = !!(keys.KeyA || keys.ArrowLeft);
+    state.controls.heldActions.right = !!(keys.KeyD || keys.ArrowRight);
+    state.controls.heldActions.boost = !!(keys.ShiftLeft || keys.ShiftRight);
+  }
+
+  function clearHeldInputs() {
+    for (const k in keys) keys[k] = false;
+    state.controls.heldActions.forward = false;
+    state.controls.heldActions.reverse = false;
+    state.controls.heldActions.left = false;
+    state.controls.heldActions.right = false;
+    state.controls.heldActions.boost = false;
+    state.pointer.down = false;
+    state.car.boosting = false;
+    document.querySelectorAll('.bind-btn.held').forEach((el) => el.classList.remove('held'));
+  }
+
+  function selectRouteByIndex(routeIndex) {
+    const valve = state.routeValves[routeIndex];
+    if (!valve) return { ok: false, reason: 'missing_route' };
+
+    for (const obj of state.interactiveObjects) {
+      if (obj.state === 'selected') obj.state = 'idle';
+    }
+    if (valve.state !== 'completed') {
+      valve.state = 'selected';
+    }
+    state.selectedObjectId = valve.id;
+    state.selectedRouteId = valve.routeId;
+
+    for (const can of state.fuelCans) {
+      if (can.routeId === valve.routeId && can.active && can.state !== 'completed') {
+        can.state = 'selected';
+      }
+    }
+    spawnPopup(valve.x, valve.y - 20, `${valve.bayLabel} SELECTED`, '#38bdf8');
+    return { ok: true, routeId: valve.routeId, valveId: valve.id };
+  }
+
+  function dispatchAction(actionId, source = 'unknown') {
+    const def = ACTIONS[actionId];
+    if (!def) return { ok: false, reason: 'unknown_action' };
+
+    const availBefore = Math.floor(state.fuel);
+    state.controls.availableFuelUnits = availBefore;
+    state.controls.selectedAction = actionId;
+    state.controls.selectedActionLabel = def.label;
+    state.controls.selectedActionCost = def.cost;
+    state.controls.lastInputSource = source;
+
+    if (availBefore < def.cost) {
+      state.controls.lastActionDelta = 0;
+      state.controls.lastActionSpeedDelta = 0;
+      spawnPopup(state.car.x, state.car.y - 22, `NEED ${def.cost}u FUEL`, '#fb7185');
+      audio.playTone(180, 110, 0.12, 'sawtooth', 0.05);
+      updateHUD();
+      return { ok: false, reason: 'insufficient_fuel', actionId, cost: def.cost, available: availBefore };
+    }
+
+    let result = { ok: true };
+    let speedDelta = 0;
+
+    if (actionId === 'select_route_a' || actionId === 'select_route_b' || actionId === 'select_route_c') {
+      result = selectRouteByIndex(def.routeIndex);
+    } else if (actionId === 'turbo_pulse') {
+      if (state.mode !== 'playing') {
+        updateHUD();
+        return { ok: false, reason: 'not_playing', actionId, cost: def.cost, available: availBefore };
+      }
+      // Exact deterministic fuel-cost burst shared by Space key and PULSE pointer button
+      state.fuel = Math.max(0, state.fuel - def.cost);
+      const fx = Math.cos(state.car.angle);
+      const fy = Math.sin(state.car.angle);
+      state.car.vx += fx * def.impulse;
+      state.car.vy += fy * def.impulse;
+      state.car.speed = Math.hypot(state.car.vx, state.car.vy);
+      speedDelta = def.impulse;
+      spawnBurst(state.car.x - fx * 14, state.car.y - fy * 14, '#fbbf24', 10, 120);
+      spawnPopup(state.car.x, state.car.y - 22, `PULSE -${def.cost}u`, '#fde68a');
+      audio.playTone(260, 540, 0.14, 'triangle', 0.08);
+    } else if (actionId === 'fuel_scan') {
+      if (state.mode !== 'playing') {
+        updateHUD();
+        return { ok: false, reason: 'not_playing', actionId, cost: def.cost, available: availBefore };
+      }
+      // Exact deterministic fuel-cost nearest-can scan shared by F key and SCAN pointer button
+      state.fuel = Math.max(0, state.fuel - def.cost);
+      let nearest = null;
+      let bestDist = Infinity;
+      for (const can of state.fuelCans) {
+        if (!can.active) continue;
+        const d = Math.hypot(can.x - state.car.x, can.y - state.car.y);
+        if (d < bestDist) {
+          bestDist = d;
+          nearest = can;
+        }
+      }
+      if (nearest) {
+        for (const obj of state.interactiveObjects) {
+          if (obj.state === 'selected') obj.state = 'idle';
+        }
+        nearest.state = 'selected';
+        state.selectedObjectId = nearest.id;
+        state.selectedRouteId = nearest.routeId;
+        spawnBurst(nearest.x, nearest.y, '#38bdf8', 12, 125);
+        spawnPopup(nearest.x, nearest.y - 18, `SCAN -${def.cost}u`, '#7dd3fc');
+        result = { ok: true, targetId: nearest.id };
+      } else {
+        spawnPopup(state.car.x, state.car.y - 22, 'NO ACTIVE FUEL', '#cbd5e1');
+        result = { ok: true, targetId: null };
+      }
+      audio.playTone(620, 920, 0.12, 'sine', 0.06);
+    }
+
+    state.controls.availableFuelUnits = Math.floor(state.fuel);
+    state.controls.lastActionDelta = def.cost;
+    state.controls.lastActionSpeedDelta = speedDelta;
+    updateHUD();
+
+    return {
+      ...result,
+      actionId,
+      source,
+      cost: def.cost,
+      availableBefore: availBefore,
+      availableAfter: state.controls.availableFuelUnits,
+      speedDelta,
+      selectedRouteId: state.selectedRouteId,
+      selectedObjectId: state.selectedObjectId,
+    };
+  }
 
   window.addEventListener('keydown', (e) => {
     const code = e.code;
@@ -635,6 +793,7 @@
 
     if (e.repeat) return;
     keys[code] = true;
+    syncHeldActionsFromKeys();
 
     if (code === 'KeyM') {
       toggleMute();
@@ -645,21 +804,29 @@
       if (state.mode === 'playing' || state.mode === 'paused' || state.mode === 'gameover' || state.mode === 'win') {
         startRace(state.levelIndex);
       }
-    } else if (code === 'Enter' || code === 'Space') {
+    } else if (code === 'Enter') {
       if (state.mode === 'menu') {
         startRace(state.levelIndex);
       } else if (state.mode === 'paused') {
         setPaused(false);
       }
+    } else if (state.mode === 'menu' && code === 'Space') {
+      startRace(state.levelIndex);
+    } else if (state.mode === 'paused' && code === 'Space') {
+      setPaused(false);
+    } else if (KEY_TO_ACTION[code]) {
+      dispatchAction(KEY_TO_ACTION[code], 'keyboard');
     }
   });
 
   window.addEventListener('keyup', (e) => {
     keys[e.code] = false;
+    syncHeldActionsFromKeys();
   });
 
-  window.addEventListener('blur', () => {
-    for (const k in keys) keys[k] = false;
+  window.addEventListener('blur', clearHeldInputs);
+  document.addEventListener('visibilitychange', () => {
+    if (document.hidden) clearHeldInputs();
   });
 
   // --------------------------------------------------------------------------
@@ -705,6 +872,22 @@
       down: false,
     },
     pointerRipples: [],
+    controls: {
+      availableFuelUnits: 100,
+      selectedAction: 'turbo_pulse',
+      selectedActionLabel: 'PULSE',
+      selectedActionCost: 8,
+      lastInputSource: 'none',
+      lastActionDelta: 0,
+      lastActionSpeedDelta: 0,
+      heldActions: {
+        forward: false,
+        reverse: false,
+        left: false,
+        right: false,
+        boost: false,
+      },
+    },
     selectedObjectId: null,
     selectedRouteId: null,
     laterHazardsActive: false,
@@ -1259,14 +1442,13 @@
     state.selectedObjectId = hit.id;
     state.selectedRouteId = hit.routeId || null;
 
-    // Selecting a route valve also highlights active fuel cans inside that bay
+    // Selecting a route valve delegates to the exact same action as keyboard keys 1/2/3!
     if (hit.kind === 'route_valve') {
-      for (const can of state.fuelCans) {
-        if (can.routeId === hit.routeId && can.active && can.state !== 'completed') {
-          can.state = 'selected';
-        }
+      const idx = state.routeValves.findIndex((v) => v.id === hit.id);
+      if (idx >= 0) {
+        const actionId = idx === 0 ? 'select_route_a' : idx === 1 ? 'select_route_b' : 'select_route_c';
+        dispatchAction(actionId, 'pointer');
       }
-      spawnPopup(hit.x, hit.y - 20, `${hit.bayLabel} SELECTED`, '#38bdf8');
     } else if (hit.kind === 'fuel_can') {
       spawnPopup(hit.x, hit.y - 20, `+${hit.amount} FUEL TARGET`, '#fde68a');
     } else if (hit.kind === 'hazard_gate') {
@@ -1297,12 +1479,19 @@
     }));
   }
 
-  // Expose verification helpers for interactive objects & deterministic reset
+  // Expose verification helpers for interactive objects, reset, and unified control actions
   window.__FUEL_RUSH_GET_OBJECTS__ = exportInteractiveSummary;
   window.__FUEL_RUSH_RESET_OBJECTS__ = () => {
     resetInteractiveObjects();
     return exportInteractiveSummary();
   };
+  window.__FUEL_RUSH_DISPATCH_ACTION__ = dispatchAction;
+  window.__FUEL_RUSH_CLEAR_HELD__ = clearHeldInputs;
+  window.__FUEL_RUSH_GET_CONTROLS__ = () => ({
+    ...state.controls,
+    heldActions: { ...state.controls.heldActions },
+    fuel: state.fuel,
+  });
 
   // --------------------------------------------------------------------------
   // Reset / Initialize Level Entities
@@ -1486,6 +1675,7 @@
   function setPaused(paused) {
     if (paused && state.mode === 'playing') {
       state.mode = 'paused';
+      clearHeldInputs();
       ui.pauseBtn.textContent = 'RESUME';
       showOverlay(ui.pauseOverlay);
       audio.updateEngine(0, false, false);
@@ -1499,6 +1689,7 @@
 
   function returnToMenu() {
     state.mode = 'menu';
+    clearHeldInputs();
     ui.pauseBtn.textContent = 'PAUSE';
     ui.pauseBtn.disabled = true;
     ui.restartBtn.disabled = true;
@@ -1639,10 +1830,11 @@
     if (state.hitCooldown > 0) state.hitCooldown = Math.max(0, state.hitCooldown - dt);
     if (state.shakeTime > 0) state.shakeTime = Math.max(0, state.shakeTime - dt);
 
-    // 1. Gather controls
-    const accelInput = (keys.KeyW || keys.ArrowUp ? 1 : 0) - (keys.KeyS || keys.ArrowDown ? 1 : 0);
-    const steerInput = (keys.KeyD || keys.ArrowRight ? 1 : 0) - (keys.KeyA || keys.ArrowLeft ? 1 : 0);
-    const boostPressed = !!(keys.ShiftLeft || keys.ShiftRight);
+    // 1. Gather unified held controls (cleared on blur/pause/menu)
+    const ha = state.controls.heldActions;
+    const accelInput = (ha.forward ? 1 : 0) - (ha.reverse ? 1 : 0);
+    const steerInput = (ha.right ? 1 : 0) - (ha.left ? 1 : 0);
+    const boostPressed = !!ha.boost;
     car.boosting = boostPressed && accelInput > 0 && state.fuel > 4;
 
     // 2. Road surface check (Main loop vs Dangerous Side Routes vs Off-road)
@@ -1988,12 +2180,27 @@
     ui.scoreText.textContent = String(state.score);
     ui.speedText.textContent = `${Math.round(state.car.speed * 0.42)} km/h`;
 
+    state.controls.availableFuelUnits = Math.floor(state.fuel);
+    if (ui.unitsCostReadout) {
+      ui.unitsCostReadout.textContent = `AVAIL: ${state.controls.availableFuelUnits}u | ${state.controls.selectedActionLabel}: ${state.controls.selectedActionCost}u`;
+    }
     if (ui.objectsStatus) {
       const doneCount = state.interactiveObjects.filter((o) => o.state === 'completed').length;
       const totalCount = state.interactiveObjects.length;
       const selTag = state.selectedObjectId ? ' ★' : '';
       ui.objectsStatus.textContent = `OBJ: ${doneCount}/${totalCount}${selTag}`;
     }
+
+    // Highlight active bound action button
+    [
+      [ui.actBayABtn, 'select_route_a'],
+      [ui.actBayBBtn, 'select_route_b'],
+      [ui.actBayCBtn, 'select_route_c'],
+      [ui.actPulseBtn, 'turbo_pulse'],
+      [ui.actScanBtn, 'fuel_scan'],
+    ].forEach(([btn, actionId]) => {
+      if (btn) btn.classList.toggle('selected', state.controls.selectedAction === actionId);
+    });
 
     if (state.mode === 'playing') {
       // Compact Tutorial Challenge strip
@@ -2642,7 +2849,21 @@
   ui.muteBtn.addEventListener('click', toggleMute);
   ui.tutSkipBtn.addEventListener('click', skipTutorial);
 
-  // Boot Phase 04 interactive objects into live menu preview
+  // Unified pointer bindings (map straight to the exact same dispatchAction() as keyboard)
+  [
+    [ui.actBayABtn, 'select_route_a'],
+    [ui.actBayBBtn, 'select_route_b'],
+    [ui.actBayCBtn, 'select_route_c'],
+    [ui.actPulseBtn, 'turbo_pulse'],
+    [ui.actScanBtn, 'fuel_scan'],
+  ].forEach(([btn, actionId]) => {
+    if (!btn) return;
+    btn.addEventListener('click', () => {
+      dispatchAction(actionId, 'pointer');
+    });
+  });
+
+  // Boot Phase 05 unified controls into live menu preview
   loadLevel(0);
   showOverlay(ui.startOverlay);
   requestAnimationFrame(tick);
