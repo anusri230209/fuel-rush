@@ -3,7 +3,7 @@
  *  FUEL RUSH
  *  Project Code : G0555
  *  Theme        : Fuel Routing (optional dangerous side routes for fuel)
- *  Phase        : Phase 19 of 20 — Regression Tests (L1 & L2 End-to-End Verification)
+ *  Phase        : Phase 20 of 20 — Static Release Check (Final Build)
  * ============================================================================
  *
  *  20-PHASE ROADMAP (G0555 / fuel routing):
@@ -26,7 +26,7 @@
  *   17 [DONE] Sound cues: distinguishable Web Audio cues, user-gesture unlock, mute & visual equivalents
  *   18 [DONE] Level flow: full Start -> L1 -> Next -> L2 -> Win/Loss -> Retry/Play Again + single-loop lock
  *   19 [DONE] Regression tests: sequential L1+L2 suite (inputs, bounds, failure, 3 restarts, mute, reduced motion)
- *   20 [NEXT] Final balancing, QA pass & release prep
+ *   20 [DONE] Release check: debug overlays removed, relative-path clean folder test & README documentation
  *   19 [ ]    HUD responsiveness & accessibility polish
  *   20 [ ]    Final balancing, QA pass & release prep
  * ============================================================================
@@ -2024,26 +2024,11 @@
     bgCtx.fillText('G0555 • FUEL ROUTING DEPOT', LOGICAL_WIDTH / 2, labelY + 15);
     bgCtx.restore();
 
-    // Subtle track border + corner calibration ticks (verify 960x540 bounds)
+    // Subtle outer track frame border
     const borderCol = level.nightMode ? 'rgba(56, 189, 248, 0.35)' : 'rgba(245, 158, 11, 0.38)';
     bgCtx.strokeStyle = borderCol;
     bgCtx.lineWidth = 3;
     bgCtx.strokeRect(1.5, 1.5, LOGICAL_WIDTH - 3, LOGICAL_HEIGHT - 3);
-
-    const tickLen = 18;
-    const inset = 6;
-    bgCtx.strokeStyle = level.nightMode ? 'rgba(125, 211, 252, 0.7)' : 'rgba(253, 230, 138, 0.75)';
-    bgCtx.lineWidth = 2;
-    bgCtx.beginPath();
-    // Top-left
-    bgCtx.moveTo(inset, inset + tickLen); bgCtx.lineTo(inset, inset); bgCtx.lineTo(inset + tickLen, inset);
-    // Top-right
-    bgCtx.moveTo(LOGICAL_WIDTH - inset - tickLen, inset); bgCtx.lineTo(LOGICAL_WIDTH - inset, inset); bgCtx.lineTo(LOGICAL_WIDTH - inset, inset + tickLen);
-    // Bottom-left
-    bgCtx.moveTo(inset, LOGICAL_HEIGHT - inset - tickLen); bgCtx.lineTo(inset, LOGICAL_HEIGHT - inset); bgCtx.lineTo(inset + tickLen, LOGICAL_HEIGHT - inset);
-    // Bottom-right
-    bgCtx.moveTo(LOGICAL_WIDTH - inset - tickLen, LOGICAL_HEIGHT - inset); bgCtx.lineTo(LOGICAL_WIDTH - inset, LOGICAL_HEIGHT - inset); bgCtx.lineTo(LOGICAL_WIDTH - inset, LOGICAL_HEIGHT - inset - tickLen);
-    bgCtx.stroke();
   }
 
   // --------------------------------------------------------------------------
@@ -4165,20 +4150,6 @@
       ctx.restore();
     }
 
-    // Subtle reticle at mapped pointer when hovering canvas
-    if (state.pointer.inside) {
-      const px = state.pointer.x;
-      const py = state.pointer.y;
-      ctx.save();
-      ctx.strokeStyle = 'rgba(253, 230, 138, 0.55)';
-      ctx.lineWidth = 1.25;
-      ctx.beginPath();
-      ctx.moveTo(px - 6, py); ctx.lineTo(px + 6, py);
-      ctx.moveTo(px, py - 6); ctx.lineTo(px, py + 6);
-      ctx.stroke();
-      ctx.restore();
-    }
-
     ctx.restore();
   }
 
@@ -4315,7 +4286,7 @@
     });
   });
 
-  // Boot Phase 19 (regression-verified L1 & L2) into live menu preview
+  // Boot Phase 20 static release build into live menu preview
   loadLevel(0);
   showOverlay(ui.startOverlay);
   bootMainLoop();
