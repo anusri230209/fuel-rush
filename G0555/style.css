@@ -1,6 +1,6 @@
 /*
- * FUEL RUSH — G0555 / Fuel Routing / Step 03 of 20
- * Phase 3: Scene art presentation, compact tutorial challenge strip
+ * FUEL RUSH — G0555 / Fuel Routing / Step 04 of 20
+ * Phase 4: Interactive object state readout & layout polish
  */
 
 :root {
@@ -661,6 +661,20 @@ kbd {
   align-items: center;
   gap: 10px;
   flex-shrink: 0;
+}
+
+.objects-readout {
+  padding: 3px 8px;
+  border-radius: 5px;
+  background: rgba(16, 26, 20, 0.85);
+  border: 1px solid rgba(74, 222, 128, 0.38);
+  font-family: var(--font-mono);
+  font-size: 0.7rem;
+  font-weight: 700;
+  color: #86efac;
+  min-width: 78px;
+  text-align: center;
+  white-space: nowrap;
 }
 
 .pointer-readout {

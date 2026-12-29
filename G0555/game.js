@@ -3,14 +3,15 @@
  *  FUEL RUSH
  *  Project Code : G0555
  *  Theme        : Fuel Routing (optional dangerous side routes for fuel)
- *  Phase        : Phase 03 of 20 — Scene Art, Tutorial Challenge & Layer Separation
+ *  Phase        : Phase 04 of 20 — Interactive Objects (idle / selected / completed + reset)
  * ============================================================================
  *
  *  20-PHASE ROADMAP (G0555 / fuel routing):
  *   01 [DONE] Project setup (index.html, style.css, game.js), Canvas, 2 levels, Start flow
  *   02 [DONE] Canvas layout: 960x540 logical fit, reserved instruction/retry bar, pointer mapping
  *   03 [DONE] Scene art: Fuel Routing depot/pipelines, tutorial challenge, separated layers, inactive later hazards
- *   04 [NEXT] Side-route fork signage & entry speed zones
+ *   04 [DONE] Interactive objects: position, shape, state (idle/selected/completed), deterministic reset
+ *   05 [NEXT] Fuel consumption model (throttle / idle / boost)
  *   05 [ ]    Fuel consumption model (throttle / idle / boost)
  *   06 [ ]    Fuel can spawn pacing & respawn feedback
  *   07 [ ]    Oil slick traction loss & skid particle polish
@@ -69,6 +70,7 @@
     pauseBtn: document.getElementById('pauseBtn'),
     restartBtn: document.getElementById('restartBtn'),
     barRetryBtn: document.getElementById('barRetryBtn'),
+    objectsStatus: document.getElementById('objectsStatus'),
     pointerCoords: document.getElementById('pointerCoords'),
     tutorialBar: document.getElementById('tutorialBar'),
     tutStep1: document.getElementById('tutStep1'),
@@ -703,6 +705,8 @@
       down: false,
     },
     pointerRipples: [],
+    selectedObjectId: null,
+    selectedRouteId: null,
     laterHazardsActive: false,
     tutorial: {
       active: false,
@@ -710,9 +714,11 @@
       collectedFuel: false,
       completed: false,
     },
+    routeValves: [],
     fuelCans: [],
     oilPatches: [],
     hazards: [],
+    interactiveObjects: [],
     particles: [],
     popups: [],
   };
@@ -1168,6 +1174,137 @@
   }
 
   // --------------------------------------------------------------------------
+  // PHASE 04: Interactive Object Helpers (Position, Shape, State, Reset)
+  // --------------------------------------------------------------------------
+  function cloneShape(shape) {
+    return { ...shape };
+  }
+
+  function hitTestInteractive(obj, px, py) {
+    const s = obj.shape;
+    const dx = px - obj.x;
+    const dy = py - obj.y;
+    if (s.type === 'circle') {
+      return dx * dx + dy * dy <= s.r * s.r;
+    }
+    if (s.type === 'ellipse') {
+      const cos = Math.cos(-(s.angle || 0));
+      const sin = Math.sin(-(s.angle || 0));
+      const lx = dx * cos - dy * sin;
+      const ly = dx * sin + dy * cos;
+      return (lx * lx) / (s.rx * s.rx) + (ly * ly) / (s.ry * s.ry) <= 1.0;
+    }
+    if (s.type === 'rect') {
+      return Math.abs(dx) <= s.w * 0.5 && Math.abs(dy) <= s.h * 0.5;
+    }
+    return false;
+  }
+
+  function snapshotObjectReset(obj) {
+    return {
+      x: obj.x,
+      y: obj.y,
+      shape: cloneShape(obj.shape),
+      state: obj.state,
+      active: obj.active,
+      respawnTimer: obj.respawnTimer || 0,
+    };
+  }
+
+  function resetInteractiveObjects() {
+    state.selectedObjectId = null;
+    state.selectedRouteId = null;
+    for (const obj of state.interactiveObjects) {
+      const r = obj.reset;
+      obj.x = r.x;
+      obj.y = r.y;
+      obj.shape = cloneShape(r.shape);
+      obj.state = r.state; // restores 'idle' | 'selected' | 'completed'
+      obj.active = r.active;
+      if (typeof r.respawnTimer === 'number') {
+        obj.respawnTimer = r.respawnTimer;
+      }
+    }
+  }
+
+  function selectInteractiveAt(px, py) {
+    // Priority order: fuel cans -> route valves -> hazard gates -> oil patches
+    const ordered = [
+      ...state.fuelCans,
+      ...state.routeValves,
+      ...state.hazards,
+      ...state.oilPatches,
+    ];
+    const hit = ordered.find((obj) => hitTestInteractive(obj, px, py));
+
+    if (!hit) {
+      // Clicking empty track clears selection back to idle (unless completed)
+      if (state.selectedObjectId) {
+        for (const obj of state.interactiveObjects) {
+          if (obj.state === 'selected') obj.state = 'idle';
+        }
+        state.selectedObjectId = null;
+        state.selectedRouteId = null;
+      }
+      return null;
+    }
+
+    for (const obj of state.interactiveObjects) {
+      if (obj.state === 'selected') obj.state = 'idle';
+    }
+
+    if (hit.state !== 'completed') {
+      hit.state = 'selected';
+    }
+    state.selectedObjectId = hit.id;
+    state.selectedRouteId = hit.routeId || null;
+
+    // Selecting a route valve also highlights active fuel cans inside that bay
+    if (hit.kind === 'route_valve') {
+      for (const can of state.fuelCans) {
+        if (can.routeId === hit.routeId && can.active && can.state !== 'completed') {
+          can.state = 'selected';
+        }
+      }
+      spawnPopup(hit.x, hit.y - 20, `${hit.bayLabel} SELECTED`, '#38bdf8');
+    } else if (hit.kind === 'fuel_can') {
+      spawnPopup(hit.x, hit.y - 20, `+${hit.amount} FUEL TARGET`, '#fde68a');
+    } else if (hit.kind === 'hazard_gate') {
+      spawnPopup(hit.x, hit.y - 20, hit.active ? 'HAZARD: ACTIVE' : 'HAZARD: OFF', '#cbd5e1');
+    }
+    return hit;
+  }
+
+  function exportInteractiveSummary() {
+    return state.interactiveObjects.map((o) => ({
+      id: o.id,
+      kind: o.kind,
+      routeId: o.routeId,
+      x: o.x,
+      y: o.y,
+      shape: cloneShape(o.shape),
+      state: o.state,
+      active: o.active,
+      respawnTimer: o.respawnTimer || 0,
+      reset: {
+        x: o.reset.x,
+        y: o.reset.y,
+        shape: cloneShape(o.reset.shape),
+        state: o.reset.state,
+        active: o.reset.active,
+        respawnTimer: o.reset.respawnTimer || 0,
+      },
+    }));
+  }
+
+  // Expose verification helpers for interactive objects & deterministic reset
+  window.__FUEL_RUSH_GET_OBJECTS__ = exportInteractiveSummary;
+  window.__FUEL_RUSH_RESET_OBJECTS__ = () => {
+    resetInteractiveObjects();
+    return exportInteractiveSummary();
+  };
+
+  // --------------------------------------------------------------------------
   // Reset / Initialize Level Entities
   // --------------------------------------------------------------------------
   function loadLevel(levelIndex) {
@@ -1176,29 +1313,15 @@
     buildStaticBackground(state.level);
     skidCtx.clearRect(0, 0, LOGICAL_WIDTH, LOGICAL_HEIGHT);
 
-    // Build fuel pickups from level side routes (usable object layer)
+    // Build structured interactive objects: position, shape, state ('idle'|'selected'|'completed'), reset value
+    state.routeValves = [];
     state.fuelCans = [];
     state.oilPatches = [];
-    for (const sr of state.level.sideRoutes) {
-      for (const node of sr.fuelNodes) {
-        state.fuelCans.push({
-          x: node.x,
-          y: node.y,
-          amount: node.amount,
-          bonus: node.bonus,
-          routeId: sr.id,
-          routeName: sr.name,
-          active: true,
-          respawnTimer: 0,
-          respawnDuration: 8.5,
-        });
-      }
-      for (const oil of sr.oilPatches) {
-        state.oilPatches.push({ ...oil });
-      }
-    }
+    state.hazards = [];
+    state.interactiveObjects = [];
+    state.selectedObjectId = null;
+    state.selectedRouteId = null;
 
-    // Build hazard barriers — keep later hazards (tier 2, plus L1 tutorial bay) INACTIVE initially!
     const isTutorialLevel = state.levelIndex === 0;
     state.laterHazardsActive = false;
     state.tutorial = {
@@ -1208,21 +1331,92 @@
       completed: !isTutorialLevel,
     };
 
-    state.hazards = [];
     for (const sr of state.level.sideRoutes) {
-      for (const hz of sr.hazards) {
+      // 1. Side-Route Entry Valve (idle / selected / completed)
+      const entry = sr.points[0];
+      const nextPt = sr.points[1];
+      const valve = {
+        id: `valve_${state.level.code}_${sr.id}`,
+        kind: 'route_valve',
+        routeId: sr.id,
+        routeName: sr.name,
+        bayLabel: sr.bayLabel || 'BAY',
+        x: entry[0],
+        y: entry[1],
+        angle: Math.atan2(nextPt[1] - entry[1], nextPt[0] - entry[0]),
+        shape: { type: 'circle', r: 18 },
+        state: 'idle',
+        active: true,
+        respawnTimer: 0,
+      };
+      valve.reset = snapshotObjectReset(valve);
+      state.routeValves.push(valve);
+      state.interactiveObjects.push(valve);
+
+      // 2. Fuel Cans (interactive pickups)
+      sr.fuelNodes.forEach((node, idx) => {
+        const can = {
+          id: `can_${state.level.code}_${sr.id}_${idx}`,
+          kind: 'fuel_can',
+          routeId: sr.id,
+          routeName: sr.name,
+          x: node.x,
+          y: node.y,
+          shape: { type: 'circle', r: 20 },
+          amount: node.amount,
+          bonus: node.bonus,
+          state: 'idle',
+          active: true,
+          respawnTimer: 0,
+          respawnDuration: 8.5,
+        };
+        can.reset = snapshotObjectReset(can);
+        state.fuelCans.push(can);
+        state.interactiveObjects.push(can);
+      });
+
+      // 3. Oil Patches (interactive traction hazards)
+      sr.oilPatches.forEach((oil, idx) => {
+        const patch = {
+          id: `oil_${state.level.code}_${sr.id}_${idx}`,
+          kind: 'oil_patch',
+          routeId: sr.id,
+          x: oil.x,
+          y: oil.y,
+          rx: oil.rx,
+          ry: oil.ry,
+          angle: oil.angle,
+          shape: { type: 'ellipse', rx: oil.rx, ry: oil.ry, angle: oil.angle },
+          state: 'idle',
+          active: true,
+          respawnTimer: 0,
+        };
+        patch.reset = snapshotObjectReset(patch);
+        state.oilPatches.push(patch);
+        state.interactiveObjects.push(patch);
+      });
+
+      // 4. Hazard Gates (later hazards kept INACTIVE initially)
+      sr.hazards.forEach((hz, idx) => {
         const tier = hz.tier || 2;
         const startActive = isTutorialLevel ? false : tier === 1;
-        state.hazards.push({
+        const gate = {
           ...hz,
+          id: `hz_${state.level.code}_${sr.id}_${idx}`,
+          kind: 'hazard_gate',
           tier,
           routeId: sr.id,
+          shape: { type: 'circle', r: hz.radius },
+          state: 'idle',
           active: startActive,
-          // Inactive hazards stay visibly parked at anchor ax,ay
+          respawnTimer: 0,
           x: startActive ? (hz.ax + hz.bx) * 0.5 : hz.ax,
           y: startActive ? (hz.ay + hz.by) * 0.5 : hz.ay,
-        });
-      }
+        };
+        gate.reset = snapshotObjectReset(gate);
+        state.hazards.push(gate);
+        state.interactiveObjects.push(gate);
+      });
     }
 
     // Reset car to start line
@@ -1473,7 +1667,22 @@
     state.currentSideRouteName = state.inSideRoute ? sideName : '';
     state.offRoad = !onMain && !onSide;
 
-    // Advance Tutorial Challenge Step 1 when player enters a fuel side route
+    // Advance Tutorial Challenge Step 1 & mark route valve completed when player enters a side route
+    if (state.inSideRoute) {
+      for (const valve of state.routeValves) {
+        if (valve.routeName === state.currentSideRouteName && valve.state !== 'completed') {
+          valve.state = 'completed';
+        }
+      }
+    } else {
+      // Auto-highlight nearby valve as 'selected' when approaching its fork
+      for (const valve of state.routeValves) {
+        if (valve.state === 'completed' || state.selectedObjectId === valve.id) continue;
+        const near = Math.hypot(car.x - valve.x, car.y - valve.y) < 72;
+        valve.state = near ? 'selected' : 'idle';
+      }
+    }
+
     if (state.tutorial.active && !state.tutorial.enteredSideRoute && state.inSideRoute) {
       state.tutorial.enteredSideRoute = true;
       state.score += 100;
@@ -1481,18 +1690,17 @@
       audio.playTone(494, 659, 0.12, 'triangle', 0.08);
     }
 
-    // Oil slick check (uses separated interactive state.oilPatches layer)
+    // Oil slick check (uses separated interactive state.oilPatches layer + shape hit test)
     let onOil = false;
     if (onSide) {
       for (const oil of state.oilPatches) {
-        const dx = car.x - oil.x;
-        const dy = car.y - oil.y;
-        const cos = Math.cos(-oil.angle);
-        const sin = Math.sin(-oil.angle);
-        const lx = dx * cos - dy * sin;
-        const ly = dx * sin + dy * cos;
-        if ((lx * lx) / (oil.rx * oil.rx) + (ly * ly) / (oil.ry * oil.ry) <= 1.0) {
+        if (hitTestInteractive(oil, car.x, car.y)) {
           onOil = true;
+          if (oil.state !== 'completed') oil.state = 'completed';
+        } else if (oil.state === 'idle' && Math.hypot(car.x - oil.x, car.y - oil.y) < 62) {
+          oil.state = 'selected';
+        } else if (oil.state === 'selected' && state.selectedObjectId !== oil.id && Math.hypot(car.x - oil.x, car.y - oil.y) >= 62) {
+          oil.state = 'idle';
         }
       }
     }
@@ -1636,19 +1844,29 @@
       return;
     }
 
-    // 6. Fuel can pickups & respawns
+    // 6. Fuel can pickups, proximity selection & respawns (idle -> selected -> completed -> idle)
     for (const can of state.fuelCans) {
       if (!can.active) {
         can.respawnTimer -= dt;
         if (can.respawnTimer <= 0) {
           can.active = true;
+          can.state = 'idle';
+          can.respawnTimer = 0;
         }
         continue;
       }
+
       const d = Math.hypot(car.x - can.x, car.y - can.y);
+      if (d <= 78 && can.state === 'idle') {
+        can.state = 'selected';
+      } else if (d > 78 && can.state === 'selected' && state.selectedObjectId !== can.id && state.selectedRouteId !== can.routeId) {
+        can.state = 'idle';
+      }
+
       if (d <= 25) {
         can.active = false;
-        can.respawnTimer = 8.5;
+        can.state = 'completed';
+        can.respawnTimer = can.respawnDuration || 8.5;
         state.fuel = Math.min(100, state.fuel + can.amount);
         state.score += can.bonus;
         state.fuelPickups += 1;
@@ -1673,6 +1891,11 @@
       const dy = car.y - hz.y;
       const minDist = hz.radius + 12;
       const dist = Math.hypot(dx, dy);
+
+      // Update idle/selected visual cue when approaching an active hazard gate
+      if (dist < 64 && hz.state === 'idle') hz.state = 'selected';
+      else if (dist >= 64 && hz.state === 'selected' && state.selectedObjectId !== hz.id) hz.state = 'idle';
+
       if (dist < minDist && dist > 0.001) {
         const nx = dx / dist;
         const ny = dy / dist;
@@ -1765,6 +1988,13 @@
     ui.scoreText.textContent = String(state.score);
     ui.speedText.textContent = `${Math.round(state.car.speed * 0.42)} km/h`;
 
+    if (ui.objectsStatus) {
+      const doneCount = state.interactiveObjects.filter((o) => o.state === 'completed').length;
+      const totalCount = state.interactiveObjects.length;
+      const selTag = state.selectedObjectId ? ' ★' : '';
+      ui.objectsStatus.textContent = `OBJ: ${doneCount}/${totalCount}${selTag}`;
+    }
+
     if (state.mode === 'playing') {
       // Compact Tutorial Challenge strip
       const showTut = state.tutorial.active;
@@ -1801,18 +2031,84 @@
       ctx.save();
       ctx.translate(oil.x, oil.y);
       ctx.rotate(oil.angle);
+      const isSelected = oil.state === 'selected';
+      const isDone = oil.state === 'completed';
       const shimmer = 0.32 + 0.14 * Math.sin(state.worldTime * 3.1 + oil.x * 0.05);
       const og = ctx.createRadialGradient(0, 0, 2, 0, 0, oil.rx);
-      og.addColorStop(0, '#090b10');
+      og.addColorStop(0, isDone ? '#141a22' : '#090b10');
       og.addColorStop(0.65, '#16202e');
-      og.addColorStop(1, `rgba(56, 189, 248, ${shimmer.toFixed(2)})`);
+      og.addColorStop(
+        1,
+        isSelected
+          ? 'rgba(251, 191, 36, 0.72)'
+          : isDone
+            ? 'rgba(74, 222, 128, 0.5)'
+            : `rgba(56, 189, 248, ${shimmer.toFixed(2)})`
+      );
       ctx.fillStyle = og;
       ctx.beginPath();
       ctx.ellipse(0, 0, oil.rx, oil.ry, 0, 0, Math.PI * 2);
       ctx.fill();
-      ctx.strokeStyle = 'rgba(125, 211, 252, 0.42)';
-      ctx.lineWidth = 1.4;
+      ctx.strokeStyle = isSelected ? '#fde047' : isDone ? '#4ade80' : 'rgba(125, 211, 252, 0.42)';
+      ctx.lineWidth = isSelected ? 2.4 : 1.4;
+      if (isSelected) ctx.setLineDash([5, 3]);
       ctx.stroke();
+      ctx.setLineDash([]);
+      ctx.restore();
+    }
+  }
+
+  function drawRouteValves() {
+    for (const valve of state.routeValves) {
+      const pulse = 0.5 + 0.5 * Math.sin(state.worldTime * 6);
+      ctx.save();
+      ctx.translate(valve.x, valve.y);
+
+      if (valve.state === 'selected') {
+        // Distinct SELECTED state: bright pulsing cyan/gold target ring + rotating corner ticks
+        ctx.strokeStyle = '#38bdf8';
+        ctx.lineWidth = 2.6;
+        ctx.beginPath();
+        ctx.arc(0, 0, valve.shape.r + 3 + pulse * 3, 0, Math.PI * 2);
+        ctx.stroke();
+
+        ctx.rotate(state.worldTime * 1.4);
+        ctx.strokeStyle = '#fde047';
+        ctx.lineWidth = 2;
+        ctx.setLineDash([6, 6]);
+        ctx.beginPath();
+        ctx.arc(0, 0, valve.shape.r - 1, 0, Math.PI * 2);
+        ctx.stroke();
+        ctx.setLineDash([]);
+      } else if (valve.state === 'completed') {
+        // Distinct COMPLETED state: emerald locked seal with crisp checkmark
+        ctx.fillStyle = 'rgba(22, 101, 52, 0.55)';
+        ctx.strokeStyle = '#4ade80';
+        ctx.lineWidth = 2.2;
+        ctx.beginPath();
+        ctx.arc(0, 0, valve.shape.r - 2, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
+
+        ctx.strokeStyle = '#dcfce7';
+        ctx.lineWidth = 2.2;
+        ctx.beginPath();
+        ctx.moveTo(-5, 0.5);
+        ctx.lineTo(-1, 4.5);
+        ctx.lineTo(6, -4);
+        ctx.stroke();
+      } else {
+        // Distinct IDLE state: subtle muted amber octagonal gate marker
+        ctx.fillStyle = 'rgba(18, 20, 26, 0.58)';
+        ctx.strokeStyle = 'rgba(245, 158, 11, 0.65)';
+        ctx.lineWidth = 1.6;
+        ctx.setLineDash([4, 4]);
+        ctx.beginPath();
+        ctx.arc(0, 0, valve.shape.r - 3, 0, Math.PI * 2);
+        ctx.stroke();
+        ctx.setLineDash([]);
+      }
+
       ctx.restore();
     }
   }
@@ -1848,38 +2144,63 @@
     ctx.save();
     ctx.translate(can.x, can.y);
 
-    if (!can.active) {
-      // Respawn progress ring while regenerating
+    if (can.state === 'completed' || !can.active) {
+      // Distinct COMPLETED state: emerald cradle + checkmark + respawn progress arc
       const frac = clamp(1 - can.respawnTimer / (can.respawnDuration || 8.5), 0, 1);
-      ctx.strokeStyle = 'rgba(74, 222, 128, 0.28)';
+      ctx.fillStyle = 'rgba(20, 83, 45, 0.38)';
+      ctx.strokeStyle = 'rgba(74, 222, 128, 0.32)';
       ctx.lineWidth = 2;
       ctx.beginPath();
-      ctx.arc(0, 0, 12, 0, Math.PI * 2);
+      ctx.arc(0, 0, 13, 0, Math.PI * 2);
+      ctx.fill();
       ctx.stroke();
 
       ctx.strokeStyle = '#4ade80';
-      ctx.lineWidth = 2.5;
+      ctx.lineWidth = 2.6;
       ctx.beginPath();
-      ctx.arc(0, 0, 12, -Math.PI / 2, -Math.PI / 2 + frac * Math.PI * 2);
+      ctx.arc(0, 0, 13, -Math.PI / 2, -Math.PI / 2 + frac * Math.PI * 2);
+      ctx.stroke();
+
+      ctx.strokeStyle = '#bbf7d0';
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.moveTo(-4, 0.5);
+      ctx.lineTo(-1, 3.8);
+      ctx.lineTo(4.5, -3.5);
       ctx.stroke();
       ctx.restore();
       return;
     }
 
+    // Distinct SELECTED state: bright gold dashed halo spinning around target can
+    if (can.state === 'selected') {
+      ctx.save();
+      ctx.rotate(state.worldTime * 2.2);
+      ctx.strokeStyle = '#fde047';
+      ctx.lineWidth = 2.4;
+      ctx.setLineDash([5, 4]);
+      ctx.beginPath();
+      ctx.arc(0, 0, 20, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.restore();
+    }
+
     // Soft glowing beacon
-    const g = ctx.createRadialGradient(0, 0, 3, 0, 0, 24 * pulse);
-    g.addColorStop(0, 'rgba(34, 197, 94, 0.72)');
+    const isSel = can.state === 'selected';
+    const g = ctx.createRadialGradient(0, 0, 3, 0, 0, (isSel ? 28 : 24) * pulse);
+    g.addColorStop(0, isSel ? 'rgba(253, 224, 71, 0.85)' : 'rgba(34, 197, 94, 0.72)');
     g.addColorStop(1, 'rgba(34, 197, 94, 0)');
     ctx.fillStyle = g;
     ctx.beginPath();
-    ctx.arc(0, 0, 24 * pulse, 0, Math.PI * 2);
+    ctx.arc(0, 0, (isSel ? 28 : 24) * pulse, 0, Math.PI * 2);
     ctx.fill();
 
-    // Jerrycan body
-    ctx.scale(pulse, pulse);
-    ctx.fillStyle = '#dc2626';
-    ctx.strokeStyle = '#fef2f2';
-    ctx.lineWidth = 2;
+    // Jerrycan body (IDLE vs SELECTED scale/rim)
+    const scale = pulse * (isSel ? 1.12 : 1.0);
+    ctx.scale(scale, scale);
+    ctx.fillStyle = isSel ? '#ea580c' : '#dc2626';
+    ctx.strokeStyle = isSel ? '#fde047' : '#fef2f2';
+    ctx.lineWidth = isSel ? 2.4 : 2;
     ctx.beginPath();
     ctx.roundRect(-9, -11, 18, 22, 4);
     ctx.fill();
@@ -1927,10 +2248,39 @@
     ctx.arc(2.5, 3.5, hz.radius, 0, Math.PI * 2);
     ctx.fill();
 
+    // Distinct SELECTED ring on hazard gate (when inspected or car is near)
+    if (hz.state === 'selected') {
+      ctx.strokeStyle = '#fde047';
+      ctx.lineWidth = 2.2;
+      ctx.setLineDash([4, 3]);
+      ctx.beginPath();
+      ctx.arc(0, 0, hz.radius + 6, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.setLineDash([]);
+    }
+
+    if (hz.state === 'completed') {
+      ctx.fillStyle = 'rgba(20, 83, 45, 0.72)';
+      ctx.strokeStyle = '#4ade80';
+      ctx.lineWidth = 2.2;
+      ctx.beginPath();
+      ctx.arc(0, 0, hz.radius, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+
+      ctx.fillStyle = '#dcfce7';
+      ctx.font = '800 6.5px Consolas, monospace';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText('OK', 0, 0.5);
+      ctx.restore();
+      return;
+    }
+
     if (!hz.active) {
       // Clearly parked / STANDBY visual for inactive later hazards
       ctx.fillStyle = '#475569';
-      ctx.strokeStyle = '#94a3b8';
+      ctx.strokeStyle = hz.state === 'selected' ? '#fde047' : '#94a3b8';
       ctx.lineWidth = 2;
       ctx.beginPath();
       ctx.arc(0, 0, hz.radius, 0, Math.PI * 2);
@@ -1946,8 +2296,8 @@
       return;
     }
 
-    ctx.fillStyle = '#fb7185';
-    ctx.strokeStyle = '#111827';
+    ctx.fillStyle = hz.state === 'selected' ? '#f43f5e' : '#fb7185';
+    ctx.strokeStyle = hz.state === 'selected' ? '#fde047' : '#111827';
     ctx.lineWidth = 2.5;
     ctx.beginPath();
     ctx.arc(0, 0, hz.radius, 0, Math.PI * 2);
@@ -2117,8 +2467,9 @@
     // LAYER 2: Persistent Surface FX (tire skids & drift marks)
     ctx.drawImage(skidCanvas, 0, 0);
 
-    // LAYER 3: Usable / Interactive Objects (oil slicks, beacons, fuel cans, hazards, car)
+    // LAYER 3: Usable / Interactive Objects (oil slicks, route valves, beacons, fuel cans, hazards, car)
     drawOilPatches();
+    drawRouteValves();
     drawForkBeacons();
 
     for (const can of state.fuelCans) {
@@ -2254,6 +2605,8 @@
     state.pointer.down = true;
     updatePointerReadout(pt);
     state.pointerRipples.push({ x: pt.x, y: pt.y, life: 0.45, maxLife: 0.45 });
+    selectInteractiveAt(pt.x, pt.y);
+    updateHUD();
   });
 
   window.addEventListener('pointerup', () => {
@@ -2289,7 +2642,7 @@
   ui.muteBtn.addEventListener('click', toggleMute);
   ui.tutSkipBtn.addEventListener('click', skipTutorial);
 
-  // Boot Phase 03 scene art into live menu preview
+  // Boot Phase 04 interactive objects into live menu preview
   loadLevel(0);
   showOverlay(ui.startOverlay);
   requestAnimationFrame(tick);
