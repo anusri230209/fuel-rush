@@ -3,7 +3,7 @@
  *  FUEL RUSH
  *  Project Code : G0555
  *  Theme        : Fuel Routing (optional dangerous side routes for fuel)
- *  Phase        : Phase 13 of 20 — Hazard Behaviour (Warning / Active / Recovery)
+ *  Phase        : Phase 14 of 20 — Difficulty Tuning (Level 2 Config Limits)
  * ============================================================================
  *
  *  20-PHASE ROADMAP (G0555 / fuel routing):
@@ -20,7 +20,8 @@
  *   11 [DONE] Level 2 layout: separate config, NEXT button, competing arena hazard pattern & transient clear
  *   12 [DONE] Advanced rules: separate Level 2 constraints (reserve floor, +4u threat surcharge, camp surge drain)
  *   13 [DONE] Hazard behaviour: warning / active / recovery windows for competing hazards & reset restore
- *   14 [NEXT] Low-fuel guidance indicator & critical warning cues
+ *   14 [DONE] Difficulty tuning: clean vs delayed run tuning in L2 limits; repeatable win route; L1 unchanged
+ *   15 [NEXT] Audio engine polish & feedback cues
  *   05 [ ]    Fuel consumption model (throttle / idle / boost)
  *   06 [ ]    Fuel can spawn pacing & respawn feedback
  *   07 [ ]    Oil slick traction loss & skid particle polish
@@ -601,12 +602,24 @@
       code: 'L2',
       name: 'Night Refinery',
       targetLaps: 3,
-      fuelDrainBase: 4.35,
+      fuelDrainBase: 4.65,             // Phase 14 tune #1: 4.35 -> 4.65 (forces side-route detours)
       fuelDrainIdle: 1.25,
       fuelDrainBoost: 7.4,
       maxSpeed: 300,
       nightMode: true,
       hasCompetingHazards: true,
+      // Phase 14: Tuned difficulty limits stored directly in Level 2 config (Level 1 stays untouched)
+      limits: {
+        fuelRespawnDuration: 10.5,     // slower respawn rotates players across Bays A -> B -> C
+        hitFuelPenalty: 7,             // Phase 14 tune #2: 5 -> 7 fuel loss on competing hazard hit
+        hitScorePenalty: 60,           // higher score penalty on Level 2
+        reserveFloor: 20,              // paid actions cannot spend below 20u
+        threatRadius: 135,             // proximity to active cross-lane drone triggering surcharge
+        competingActionSurcharge: 4,   // +4u action surcharge in threat zone
+        maxConsecutiveMainSeconds: 5.0,// camping main highway past 5s triggers surge
+        campSurgeExtraDrain: 2.1,      // Phase 14 tune #3: 1.8 -> 2.1 extra u/s drain
+        sideRouteBonusMultiplier: 1.5, // rewards adapting into optional dangerous side routes
+      },
       palette: {
         groundA: '#1d2430',
         groundB: '#161b24',
@@ -874,17 +887,12 @@
   }
 
   // --------------------------------------------------------------------------
-  // PHASE 12: Separate Level 2 Advanced Constraints (Level 1 stays untouched!)
+  // PHASE 12 + 14: Separate Level 2 Advanced Constraints (reads LEVELS[1].limits!)
   // --------------------------------------------------------------------------
   const LEVEL_2_CONSTRAINTS = Object.freeze({
     id: 'L2_COMPETING_PRESSURE',
     appliesToLevelId: 1,
-    reserveFloor: 20,                // Paid actions cannot spend tank below 20u reserve
-    threatRadius: 135,               // Proximity to active competing arena drone triggering surcharge
-    competingActionSurcharge: 4,     // +4u fuel surcharge when competing drone is close
-    maxConsecutiveMainSeconds: 5.0,  // Camping main highway past 5s triggers extra pressure drain
-    campSurgeExtraDrain: 1.8,        // +1.8u/s extra drain while main-highway camping surge is active
-    sideRouteBonusMultiplier: 1.5,   // 1.5x side-route score multiplier to reward adapting
+    ...LEVELS[1].limits,
   });
 
   function getActiveConstraint() {
@@ -2109,7 +2117,7 @@
           state: 'idle',
           active: true,
           respawnTimer: 0,
-          respawnDuration: 8.5,
+          respawnDuration: (state.level.limits && state.level.limits.fuelRespawnDuration) || 8.5,
           cycleId: 1,
           lastCreditedCycleId: 0,
         };
@@ -2831,12 +2839,14 @@
         car.vx = nx * 175;
         car.vy = ny * 175;
         if (state.hitCooldown <= 0) {
+          const hitFuelLoss = (level.limits && level.limits.hitFuelPenalty) || 5;
+          const hitScoreLoss = (level.limits && level.limits.hitScorePenalty) || 40;
           state.hitCooldown = 0.35;
-          state.fuel = Math.max(1, state.fuel - 5);
-          state.score = Math.max(0, state.score - 40);
+          state.fuel = Math.max(1, state.fuel - hitFuelLoss);
+          state.score = Math.max(0, state.score - hitScoreLoss);
           triggerShake(8, 0.22);
           spawnBurst((car.x + hz.x) * 0.5, (car.y + hz.y) * 0.5, '#fb7185', 14, 165);
-          spawnPopup(car.x, car.y - 20, 'HIT! -5 FUEL', '#fb7185');
+          spawnPopup(car.x, car.y - 20, `HIT! -${hitFuelLoss} FUEL`, '#fb7185');
           audio.hit();
         }
       }
@@ -3778,7 +3788,7 @@
     });
   });
 
-  // Boot Phase 13 (warning/active/recovery competing hazard cycle) into live menu preview
+  // Boot Phase 14 (tuned Level 2 limits + untouched Level 1) into live menu preview
   loadLevel(0);
   showOverlay(ui.startOverlay);
   requestAnimationFrame(tick);
