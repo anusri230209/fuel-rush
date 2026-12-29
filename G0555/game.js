@@ -3,7 +3,7 @@
  *  FUEL RUSH
  *  Project Code : G0555
  *  Theme        : Fuel Routing (optional dangerous side routes for fuel)
- *  Phase        : Phase 07 of 20 — Interaction Tests (Sprite Bounds & Double-Credit Guard)
+ *  Phase        : Phase 08 of 20 — Compact HUD (Goal Progress & Freeze on Completion)
  * ============================================================================
  *
  *  20-PHASE ROADMAP (G0555 / fuel routing):
@@ -14,7 +14,8 @@
  *   05 [DONE] Controls: unified keyboard & pointer action mapping, fuel units/cost tracking, blur clear
  *   06 [DONE] Core rules: Level 1 fuel routing in updatePlaying(), preview balance, single-debit guard, tutorial demo
  *   07 [DONE] Interaction tests: exact sprite-bound SAT pickup, near-miss, held input & double-credit guard
- *   08 [NEXT] Moving hazard barriers & telegraphing warnings
+ *   08 [DONE] HUD: compact Level 1 HUD, live goal progress bar, elapsed time (no countdown), freeze on completion
+ *   09 [NEXT] Checkpoints, lap validation & split timer
  *   05 [ ]    Fuel consumption model (throttle / idle / boost)
  *   06 [ ]    Fuel can spawn pacing & respawn feedback
  *   07 [ ]    Oil slick traction loss & skid particle polish
@@ -62,10 +63,14 @@
 
   // DOM References
   const ui = {
+    hudBar: document.getElementById('hudBar'),
+    hudFrozenBadge: document.getElementById('hudFrozenBadge'),
     levelBadge: document.getElementById('levelBadge'),
     fuelText: document.getElementById('fuelText'),
     fuelFill: document.getElementById('fuelFill'),
     fuelPreviewMarker: document.getElementById('fuelPreviewMarker'),
+    goalText: document.getElementById('goalText'),
+    goalFill: document.getElementById('goalFill'),
     lapText: document.getElementById('lapText'),
     timeText: document.getElementById('timeText'),
     scoreText: document.getElementById('scoreText'),
@@ -83,6 +88,7 @@
     objectsStatus: document.getElementById('objectsStatus'),
     pointerCoords: document.getElementById('pointerCoords'),
     tutorialBar: document.getElementById('tutorialBar'),
+    tutTag: document.getElementById('tutTag'),
     tutStep1: document.getElementById('tutStep1'),
     tutStep2: document.getElementById('tutStep2'),
     tutStep3: document.getElementById('tutStep3'),
@@ -1118,6 +1124,8 @@
     lowFuelTimer: 0,
     goBannerTimer: 0,
     lastFrameTime: 0,
+    hudFrozen: false,
+    hudSnapshot: null,
     car: {
       x: 455,
       y: 92,
@@ -1780,6 +1788,13 @@
     fuel: state.fuel,
     totalCredits: state.totalCredits,
   });
+  window.__FUEL_RUSH_HUD__ = {
+    computeGoalProgress,
+    captureHudSnapshot,
+    freezeHudOnCompletion,
+    isFrozen: () => state.hudFrozen,
+    getSnapshot: () => (state.hudSnapshot ? { ...state.hudSnapshot } : null),
+  };
 
   // --------------------------------------------------------------------------
   // Reset / Initialize Level Entities
@@ -1938,6 +1953,10 @@
     state.hitCooldown = 0;
     state.lowFuelTimer = 0;
     state.goBannerTimer = 0;
+    state.hudFrozen = false;
+    state.hudSnapshot = null;
+    if (ui.hudBar) ui.hudBar.classList.remove('frozen');
+    if (ui.hudFrozenBadge) ui.hudFrozenBadge.classList.add('hidden');
     state.particles = [];
     state.popups = [];
 
@@ -2057,6 +2076,7 @@
     ui.resScore.textContent = String(state.score);
     ui.resFuelCount.textContent = String(state.fuelPickups);
     ui.resBest.textContent = best !== null ? formatTime(best) : '--';
+    freezeHudOnCompletion(won ? 'win' : 'gameover');
     showOverlay(ui.resultOverlay);
   }
 
@@ -2457,35 +2477,116 @@
     }
   }
 
-  function updateHUD() {
-    const fuelPct = Math.round(state.fuel);
-    ui.fuelText.textContent = `${fuelPct}%`;
-    ui.fuelFill.style.width = `${clamp(state.fuel, 0, 100)}%`;
-    ui.fuelFill.classList.toggle('low', state.fuel < 25);
+  // --------------------------------------------------------------------------
+  // PHASE 08: State-Driven Compact HUD & Freeze-on-Completion
+  // --------------------------------------------------------------------------
+  function computeGoalProgress() {
+    const targetLaps = state.level.targetLaps;
+    const cpsPerLap = state.level.checkpoints.length || 1;
+    let currentLapCps = 0;
+    for (let i = 0; i < cpsPerLap; i++) {
+      if ((state.checkpointMask & (1 << i)) !== 0) currentLapCps += 1;
+    }
+    const completedLaps = state.mode === 'win' ? targetLaps : Math.max(0, state.lap - 1);
+    const totalCheckpoints = targetLaps * cpsPerLap;
+    const completedUnits = state.mode === 'win'
+      ? totalCheckpoints
+      : Math.min(totalCheckpoints, completedLaps * cpsPerLap + currentLapCps);
+    const percent = Math.round((completedUnits / totalCheckpoints) * 100);
 
-    ui.lapText.textContent = `${state.lap}/${state.level.targetLaps}`;
-    ui.timeText.textContent = formatTime(state.elapsed);
-    ui.scoreText.textContent = String(state.score);
-    ui.speedText.textContent = `${Math.round(state.car.speed * 0.42)} km/h`;
+    const tutDone =
+      (state.tutorial.enteredSideRoute ? 1 : 0) +
+      (state.tutorial.collectedFuel ? 1 : 0) +
+      (state.tutorial.completed ? 1 : 0);
 
+    return {
+      completedLaps,
+      targetLaps,
+      currentLapCps,
+      cpsPerLap,
+      completedUnits,
+      totalCheckpoints,
+      percent: clamp(percent, 0, 100),
+      tutDone,
+      tutTotal: 3,
+    };
+  }
+
+  function captureHudSnapshot() {
+    const goal = computeGoalProgress();
     const preview = computeBalancePreview();
-    state.controls.availableFuelUnits = preview.available;
-    state.controls.previewRemaining = preview.remaining;
+    return {
+      mode: state.mode,
+      frozen: state.hudFrozen,
+      fuelPct: Math.round(state.fuel),
+      fuelRaw: state.fuel,
+      goalPercent: goal.percent,
+      goalLabel: `${goal.percent}%`,
+      lap: state.lap,
+      targetLaps: state.level.targetLaps,
+      lapLabel: `${state.lap}/${state.level.targetLaps}`,
+      elapsed: state.elapsed,
+      timeLabel: formatTime(state.elapsed),
+      score: state.score,
+      speedKmh: Math.round(state.car.speed * 0.42),
+      tutDone: goal.tutDone,
+      tutTotal: goal.tutTotal,
+      preview,
+    };
+  }
+
+  function applyHudSnapshot(snap) {
+    ui.fuelText.textContent = `${snap.fuelPct}%`;
+    ui.fuelFill.style.width = `${clamp(snap.fuelRaw, 0, 100)}%`;
+    ui.fuelFill.classList.toggle('low', snap.fuelRaw < 25);
+
+    if (ui.goalText) ui.goalText.textContent = snap.goalLabel;
+    if (ui.goalFill) ui.goalFill.style.width = `${snap.goalPercent}%`;
+
+    ui.lapText.textContent = snap.lapLabel;
+    ui.timeText.textContent = snap.timeLabel;
+    ui.scoreText.textContent = String(snap.score);
+    ui.speedText.textContent = `${snap.speedKmh} km/h`;
 
     if (ui.fuelPreviewMarker) {
-      ui.fuelPreviewMarker.style.left = `${clamp(preview.remaining, 0, 100)}%`;
-      ui.fuelPreviewMarker.classList.toggle('short', !preview.legal);
+      ui.fuelPreviewMarker.style.left = `${clamp(snap.preview.remaining, 0, 100)}%`;
+      ui.fuelPreviewMarker.classList.toggle('short', !snap.preview.legal);
     }
 
     if (ui.unitsCostReadout) {
-      if (preview.legal) {
+      if (snap.preview.legal) {
         ui.unitsCostReadout.classList.remove('short');
-        ui.unitsCostReadout.textContent = `AVAIL: ${preview.available}u | ${preview.label}: -${preview.cost}u → ${preview.remaining}u`;
+        ui.unitsCostReadout.textContent = `AVAIL: ${snap.preview.available}u | ${snap.preview.label}: -${snap.preview.cost}u → ${snap.preview.remaining}u`;
       } else {
         ui.unitsCostReadout.classList.add('short');
-        ui.unitsCostReadout.textContent = `AVAIL: ${preview.available}u | ${preview.label}: -${preview.cost}u (SHORT)`;
+        ui.unitsCostReadout.textContent = `AVAIL: ${snap.preview.available}u | ${snap.preview.label}: -${snap.preview.cost}u (SHORT)`;
       }
     }
+  }
+
+  function freezeHudOnCompletion() {
+    state.hudFrozen = true;
+    const snap = captureHudSnapshot();
+    snap.frozen = true;
+    state.hudSnapshot = snap;
+    applyHudSnapshot(snap);
+    if (ui.hudBar) ui.hudBar.classList.add('frozen');
+    if (ui.hudFrozenBadge) ui.hudFrozenBadge.classList.remove('hidden');
+    return snap;
+  }
+
+  function updateHUD() {
+    // STRICT FREEZE-ON-COMPLETION: once frozen, readout never mutates until next load/start
+    if (state.hudFrozen) {
+      return;
+    }
+
+    const snap = captureHudSnapshot();
+    state.controls.availableFuelUnits = snap.preview.available;
+    state.controls.previewRemaining = snap.preview.remaining;
+    state.hudSnapshot = snap;
+    applyHudSnapshot(snap);
+
     if (ui.objectsStatus) {
       const doneCount = state.interactiveObjects.filter((o) => o.state === 'completed').length;
       const totalCount = state.interactiveObjects.length;
@@ -2509,6 +2610,7 @@
       const showTut = state.tutorial.active;
       ui.tutorialBar.classList.toggle('hidden', !showTut);
       if (showTut) {
+        if (ui.tutTag) ui.tutTag.textContent = `TUTORIAL ${snap.tutDone}/${snap.tutTotal}`;
         ui.tutStep1.className = 'tut-step ' + (state.tutorial.enteredSideRoute ? 'done' : 'active');
         ui.tutStep2.className = 'tut-step ' + (state.tutorial.collectedFuel ? 'done' : state.tutorial.enteredSideRoute ? 'active' : '');
         ui.tutStep3.className = 'tut-step ' + (state.tutorial.collectedFuel ? 'active' : '');

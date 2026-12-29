@@ -1,6 +1,6 @@
 /*
- * FUEL RUSH — G0555 / Fuel Routing / Step 06 of 20
- * Phase 6: Fuel preview marker, short-balance warning & tutorial demo button
+ * FUEL RUSH — G0555 / Fuel Routing / Step 08 of 20
+ * Phase 8: Compact goal progress bar & frozen-on-completion HUD indicator
  */
 
 :root {
@@ -102,8 +102,26 @@ body {
   white-space: nowrap;
 }
 
+.hud-bar.frozen {
+  border-color: rgba(74, 222, 128, 0.55);
+  box-shadow: 0 0 0 1px rgba(74, 222, 128, 0.25), 0 6px 18px rgba(0, 0, 0, 0.35);
+}
+
+.badge-frozen {
+  padding: 2px 7px;
+  border-radius: 5px;
+  background: rgba(22, 101, 52, 0.72);
+  border: 1px solid #4ade80;
+  font-family: var(--font-mono);
+  font-size: 0.62rem;
+  font-weight: 800;
+  letter-spacing: 0.08em;
+  color: #bbf7d0;
+  white-space: nowrap;
+}
+
 .hud-metrics {
-  gap: 14px;
+  gap: 12px;
   flex: 1;
   justify-content: center;
 }
@@ -112,11 +130,11 @@ body {
   display: flex;
   flex-direction: column;
   align-items: center;
-  min-width: 58px;
+  min-width: 52px;
 }
 
 .metric-k {
-  font-size: 0.62rem;
+  font-size: 0.6rem;
   font-weight: 700;
   letter-spacing: 0.1em;
   color: var(--text-muted);
@@ -124,16 +142,44 @@ body {
 
 .metric-v {
   font-family: var(--font-mono);
-  font-size: 0.96rem;
+  font-size: 0.92rem;
   font-weight: 700;
   color: var(--text-main);
   line-height: 1.2;
 }
 
 .fuel-metric {
-  min-width: 170px;
+  min-width: 148px;
   align-items: stretch;
   gap: 3px;
+}
+
+.goal-metric {
+  min-width: 108px;
+  align-items: stretch;
+  gap: 3px;
+}
+
+.metric-label-goal {
+  color: #86efac;
+}
+
+.goal-track {
+  position: relative;
+  height: 11px;
+  width: 100%;
+  background: #101216;
+  border-radius: 999px;
+  border: 1px solid rgba(74, 222, 128, 0.32);
+  overflow: hidden;
+}
+
+.goal-fill {
+  height: 100%;
+  width: 0%;
+  background: linear-gradient(90deg, #0ea5e9 0%, #22c55e 100%);
+  border-radius: 999px;
+  transition: width 90ms linear;
 }
 
 .metric-label {
