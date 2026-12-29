@@ -3,7 +3,7 @@
  *  FUEL RUSH
  *  Project Code : G0555
  *  Theme        : Fuel Routing (optional dangerous side routes for fuel)
- *  Phase        : Phase 08 of 20 — Compact HUD (Goal Progress & Freeze on Completion)
+ *  Phase        : Phase 09 of 20 — Results & Retry (Explicit Reason & Clean R Reset)
  * ============================================================================
  *
  *  20-PHASE ROADMAP (G0555 / fuel routing):
@@ -15,7 +15,8 @@
  *   06 [DONE] Core rules: Level 1 fuel routing in updatePlaying(), preview balance, single-debit guard, tutorial demo
  *   07 [DONE] Interaction tests: exact sprite-bound SAT pickup, near-miss, held input & double-credit guard
  *   08 [DONE] HUD: compact Level 1 HUD, live goal progress bar, elapsed time (no countdown), freeze on completion
- *   09 [NEXT] Checkpoints, lap validation & split timer
+ *   09 [DONE] Results & retry: winnable L1 check, explicit result reason, voluntary retry & clean R reset
+ *   10 [NEXT] Level 1 environmental storytelling (Canyon Bypass props)
  *   05 [ ]    Fuel consumption model (throttle / idle / boost)
  *   06 [ ]    Fuel can spawn pacing & respawn feedback
  *   07 [ ]    Oil slick traction loss & skid particle polish
@@ -110,6 +111,7 @@
     resultEyebrow: document.getElementById('resultEyebrow'),
     resultTitle: document.getElementById('resultTitle'),
     resultSub: document.getElementById('resultSub'),
+    resultReason: document.getElementById('resultReason'),
     resTime: document.getElementById('resTime'),
     resScore: document.getElementById('resScore'),
     resFuelCount: document.getElementById('resFuelCount'),
@@ -1070,9 +1072,7 @@
       if (state.mode === 'playing') setPaused(true);
       else if (state.mode === 'paused') setPaused(false);
     } else if (code === 'KeyR') {
-      if (state.mode === 'playing' || state.mode === 'paused' || state.mode === 'gameover' || state.mode === 'win') {
-        startRace(state.levelIndex);
-      }
+      cleanResetAndRestart('keyboard_R');
     } else if (code === 'Enter') {
       if (state.mode === 'menu') {
         startRace(state.levelIndex);
@@ -1126,6 +1126,10 @@
     lastFrameTime: 0,
     hudFrozen: false,
     hudSnapshot: null,
+    resultOutcome: null,
+    resultReason: '',
+    lastResetSource: 'none',
+    resetCount: 0,
     car: {
       x: 455,
       y: 92,
@@ -1795,6 +1799,16 @@
     isFrozen: () => state.hudFrozen,
     getSnapshot: () => (state.hudSnapshot ? { ...state.hudSnapshot } : null),
   };
+  window.__FUEL_RUSH_RESULTS__ = {
+    cleanResetAndRestart,
+    getResult: () => ({
+      mode: state.mode,
+      outcome: state.resultOutcome,
+      reason: state.resultReason,
+      resetCount: state.resetCount,
+      lastResetSource: state.lastResetSource,
+    }),
+  };
 
   // --------------------------------------------------------------------------
   // Reset / Initialize Level Entities
@@ -1955,8 +1969,14 @@
     state.goBannerTimer = 0;
     state.hudFrozen = false;
     state.hudSnapshot = null;
+    state.resultOutcome = null;
+    state.resultReason = '';
     if (ui.hudBar) ui.hudBar.classList.remove('frozen');
     if (ui.hudFrozenBadge) ui.hudFrozenBadge.classList.add('hidden');
+    if (ui.resultReason) {
+      ui.resultReason.classList.remove('win', 'fail');
+      ui.resultReason.textContent = '';
+    }
     state.particles = [];
     state.popups = [];
 
@@ -1978,10 +1998,12 @@
   }
 
   function startRace(levelIndex) {
+    clearHeldInputs();
     loadLevel(levelIndex);
     state.mode = 'playing';
     state.goBannerTimer = 1.05;
     showOverlay(null);
+    ui.pauseBtn.textContent = 'PAUSE';
     ui.pauseBtn.disabled = false;
     ui.restartBtn.disabled = false;
     ui.barRetryBtn.disabled = false;
@@ -1989,6 +2011,27 @@
     audio.startEngine();
     audio.playTone(440, 660, 0.14, 'triangle', 0.08);
     spawnPopup(state.car.x, state.car.y - 26, 'GO!', '#fde68a');
+  }
+
+  // PHASE 09: Single clean reset path wired to all Retry buttons and the R key
+  function cleanResetAndRestart(source = 'retry_button') {
+    clearHeldInputs();
+    resetInteractiveObjects();
+    state.resetCount += 1;
+    state.lastResetSource = source;
+    startRace(state.levelIndex);
+    return {
+      ok: true,
+      source,
+      resetCount: state.resetCount,
+      mode: state.mode,
+      levelIndex: state.levelIndex,
+      fuel: state.fuel,
+      lap: state.lap,
+      elapsed: state.elapsed,
+      score: state.score,
+      hudFrozen: state.hudFrozen,
+    };
   }
 
   function setPaused(paused) {
@@ -2045,8 +2088,9 @@
     updateHUD();
   }
 
-  function finishRace(won) {
+  function finishRace(won, customReason = '') {
     state.mode = won ? 'win' : 'gameover';
+    state.resultOutcome = won ? 'win' : 'fail';
     ui.pauseBtn.disabled = true;
     ui.tutorialBar.classList.add('hidden');
     ui.routeAlert.classList.add('hidden');
@@ -2056,17 +2100,35 @@
       const fuelBonus = Math.round(state.fuel * 10);
       state.score += fuelBonus;
       const isBest = saveBestTime(state.levelIndex, state.elapsed);
+      const reason =
+        customReason ||
+        `REASON: Finished all ${state.level.targetLaps} laps through every checkpoint with ${Math.round(state.fuel)}% fuel left.`;
+      state.resultReason = reason;
       ui.resultEyebrow.textContent = isBest ? 'NEW RECORD!' : `${state.level.code} • ${state.level.name.toUpperCase()}`;
       ui.resultTitle.textContent = 'FINISH LINE!';
       ui.resultSub.textContent = `Completed ${state.level.targetLaps} laps with ${Math.round(state.fuel)}% fuel left (+${fuelBonus} bonus).`;
+      if (ui.resultReason) {
+        ui.resultReason.textContent = reason;
+        ui.resultReason.classList.remove('fail');
+        ui.resultReason.classList.add('win');
+      }
       audio.win();
 
       const hasNext = state.levelIndex < LEVELS.length - 1;
       ui.nextLevelBtn.classList.toggle('hidden', !hasNext);
     } else {
+      const reason =
+        customReason ||
+        `REASON: Fuel tank reached 0% on Lap ${state.lap}/${state.level.targetLaps} before crossing the finish line.`;
+      state.resultReason = reason;
       ui.resultEyebrow.textContent = 'TANK EMPTY';
       ui.resultTitle.textContent = 'OUT OF FUEL';
       ui.resultSub.textContent = 'Dive into the amber side routes to keep your engine alive.';
+      if (ui.resultReason) {
+        ui.resultReason.textContent = reason;
+        ui.resultReason.classList.remove('win');
+        ui.resultReason.classList.add('fail');
+      }
       ui.nextLevelBtn.classList.add('hidden');
       audio.outOfFuel();
     }
@@ -3243,10 +3305,10 @@
   ui.startBtn.addEventListener('click', () => startRace(state.levelIndex));
   ui.pauseBtn.addEventListener('click', () => setPaused(state.mode === 'playing'));
   ui.resumeBtn.addEventListener('click', () => setPaused(false));
-  ui.restartBtn.addEventListener('click', () => startRace(state.levelIndex));
-  ui.barRetryBtn.addEventListener('click', () => startRace(state.levelIndex));
-  ui.pauseRestartBtn.addEventListener('click', () => startRace(state.levelIndex));
-  ui.retryBtn.addEventListener('click', () => startRace(state.levelIndex));
+  ui.restartBtn.addEventListener('click', () => cleanResetAndRestart('hud_restart'));
+  ui.barRetryBtn.addEventListener('click', () => cleanResetAndRestart('footer_retry'));
+  ui.pauseRestartBtn.addEventListener('click', () => cleanResetAndRestart('pause_restart'));
+  ui.retryBtn.addEventListener('click', () => cleanResetAndRestart('result_retry'));
   ui.nextLevelBtn.addEventListener('click', () => startRace(state.levelIndex + 1));
   ui.pauseMenuBtn.addEventListener('click', returnToMenu);
   ui.resultMenuBtn.addEventListener('click', returnToMenu);
@@ -3268,7 +3330,7 @@
     });
   });
 
-  // Boot Phase 06 core rules into live menu preview
+  // Boot Phase 09 results & retry into live menu preview
   loadLevel(0);
   showOverlay(ui.startOverlay);
   requestAnimationFrame(tick);

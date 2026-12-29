@@ -1,6 +1,6 @@
 /*
- * FUEL RUSH — G0555 / Fuel Routing / Step 08 of 20
- * Phase 8: Compact goal progress bar & frozen-on-completion HUD indicator
+ * FUEL RUSH — G0555 / Fuel Routing / Step 09 of 20
+ * Phase 9: Win/fail rule badges & explicit result reason box
  */
 
 :root {
@@ -511,6 +511,66 @@ body {
 
 .tagline strong {
   color: #fde68a;
+}
+
+.rule-strip {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: -6px auto 16px;
+  font-family: var(--font-mono);
+  font-size: 0.68rem;
+  font-weight: 700;
+}
+
+.rule-strip span {
+  padding: 3px 8px;
+  border-radius: 6px;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+}
+
+.rule-win {
+  background: rgba(22, 101, 52, 0.35);
+  border-color: rgba(74, 222, 128, 0.45);
+  color: #bbf7d0;
+}
+
+.rule-fail {
+  background: rgba(127, 29, 29, 0.35);
+  border-color: rgba(251, 113, 133, 0.45);
+  color: #fecdd3;
+}
+
+.rule-retry {
+  background: rgba(30, 58, 138, 0.35);
+  border-color: rgba(56, 189, 248, 0.45);
+  color: #bae6fd;
+}
+
+.result-reason {
+  margin: -8px auto 16px;
+  padding: 7px 12px;
+  border-radius: 8px;
+  background: rgba(15, 23, 42, 0.72);
+  border: 1px solid rgba(245, 158, 11, 0.4);
+  font-family: var(--font-mono);
+  font-size: 0.72rem;
+  font-weight: 700;
+  color: #fde68a;
+}
+
+.result-reason.win {
+  background: rgba(20, 83, 45, 0.38);
+  border-color: rgba(74, 222, 128, 0.55);
+  color: #bbf7d0;
+}
+
+.result-reason.fail {
+  background: rgba(127, 29, 29, 0.38);
+  border-color: rgba(251, 113, 133, 0.55);
+  color: #fecdd3;
 }
 
 .overlay-heading {

@@ -2,8 +2,8 @@
 <html lang="en">
 <head>
   <!--
-    FUEL RUSH — G0555 / Fuel Routing / Step 08 of 20
-    Phase 8: Compact Level 1 HUD with live goal progress, elapsed time (no countdown), & freeze-on-completion
+    FUEL RUSH — G0555 / Fuel Routing / Step 09 of 20
+    Phase 9: Winnable Level 1 validation, explicit result reason, voluntary retry & clean R reset
   -->
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
@@ -98,12 +98,17 @@
         <!-- START OVERLAY (Phase 1 Working Start) -->
         <section id="startOverlay" class="overlay visible" aria-label="Start game">
           <div class="overlay-card start-card">
-            <div class="eyebrow">G0555 &bull; FUEL ROUTING &bull; STEP 08 OF 20</div>
+            <div class="eyebrow">G0555 &bull; FUEL ROUTING &bull; STEP 09 OF 20</div>
             <h1 class="game-logo">FUEL<span>RUSH</span></h1>
             <p class="tagline">
               Stay fast on the main highway — or dive into narrow, hazard-filled
               <strong>side routes</strong> to grab fuel before your tank runs dry.
             </p>
+            <div class="rule-strip" aria-label="Win and failure conditions">
+              <span class="rule-win">WIN: Finish 3 laps</span>
+              <span class="rule-fail">FAIL: Tank hits 0%</span>
+              <span class="rule-retry">RETRY: Press R anytime</span>
+            </div>
 
             <div class="level-select" role="group" aria-label="Select level">
               <button type="button" class="level-pill active" data-level="0">
@@ -153,6 +158,7 @@
             <div id="resultEyebrow" class="eyebrow">FINISH</div>
             <h2 id="resultTitle" class="overlay-heading">LEVEL COMPLETE</h2>
             <p id="resultSub" class="overlay-sub">Great routing.</p>
+            <div id="resultReason" class="result-reason">REASON: Completed all laps with fuel remaining.</div>
 
             <div class="result-stats">
               <div class="stat-box">
@@ -175,7 +181,7 @@
 
             <div class="cta-row">
               <button id="nextLevelBtn" class="primary-btn hidden" type="button">NEXT LEVEL</button>
-              <button id="retryBtn" class="primary-btn" type="button">RACE AGAIN</button>
+              <button id="retryBtn" class="primary-btn" type="button">RETRY (R)</button>
               <button id="resultMenuBtn" class="secondary-btn" type="button">LEVEL SELECT</button>
             </div>
           </div>
@@ -206,8 +212,8 @@
         <span id="unitsCostReadout" class="units-readout" title="Available units, selected cost, and preview remaining balance">AVAIL: 100u | PULSE: -8u &rarr; 92u</span>
         <span id="objectsStatus" class="objects-readout" title="Completed / Total fuel pickups & active selection">OBJ: 0/15</span>
         <span id="pointerCoords" class="pointer-readout" title="Mapped 960x540 logical pointer coordinates">PTR: ---, ---</span>
-        <button id="barRetryBtn" class="footer-retry-btn" type="button" title="Retry Race (R)" disabled>RETRY</button>
-        <span class="footer-right">08/20</span>
+        <button id="barRetryBtn" class="footer-retry-btn" type="button" title="Clean Reset &amp; Retry (R)" disabled>RETRY (R)</button>
+        <span class="footer-right">09/20</span>
       </div>
     </footer>
   </div>
