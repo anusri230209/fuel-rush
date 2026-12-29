@@ -1,6 +1,6 @@
 /*
- * FUEL RUSH — G0555 / Fuel Routing / Step 05 of 20
- * Phase 5: Unified keyboard/pointer binding strip, units & cost readout
+ * FUEL RUSH — G0555 / Fuel Routing / Step 06 of 20
+ * Phase 6: Fuel preview marker, short-balance warning & tutorial demo button
  */
 
 :root {
@@ -169,6 +169,24 @@ body {
   animation: pulseLow 0.48s ease-in-out infinite alternate;
 }
 
+.fuel-preview-marker {
+  position: absolute;
+  top: -1px;
+  bottom: -1px;
+  width: 3px;
+  left: 92%;
+  background: #fde047;
+  box-shadow: 0 0 6px #fde047;
+  border-radius: 2px;
+  pointer-events: none;
+  transition: left 90ms linear, background 120ms ease;
+}
+
+.fuel-preview-marker.short {
+  background: #fb7185;
+  box-shadow: 0 0 6px #fb7185;
+}
+
 @keyframes pulseLow {
   from { filter: brightness(0.95); }
   to { filter: brightness(1.4); }
@@ -300,6 +318,23 @@ body {
   background: rgba(148, 163, 184, 0.14);
   color: #cbd5e1;
   font-size: 0.62rem;
+}
+
+.tut-demo-btn {
+  padding: 2px 7px;
+  border-radius: 4px;
+  border: 1px solid rgba(74, 222, 128, 0.65);
+  background: rgba(22, 101, 52, 0.42);
+  color: #bbf7d0;
+  font-family: var(--font-mono);
+  font-size: 0.62rem;
+  font-weight: 800;
+  cursor: pointer;
+}
+
+.tut-demo-btn:hover {
+  border-color: #4ade80;
+  background: rgba(34, 197, 94, 0.35);
 }
 
 .tut-skip-btn {
@@ -726,10 +761,16 @@ kbd {
   background: rgba(28, 22, 14, 0.88);
   border: 1px solid rgba(245, 158, 11, 0.45);
   font-family: var(--font-mono);
-  font-size: 0.68rem;
+  font-size: 0.66rem;
   font-weight: 800;
   color: #fde68a;
   white-space: nowrap;
+}
+
+.units-readout.short {
+  background: rgba(56, 16, 24, 0.9);
+  border-color: #fb7185;
+  color: #fecdd3;
 }
 
 .objects-readout {

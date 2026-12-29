@@ -3,7 +3,7 @@
  *  FUEL RUSH
  *  Project Code : G0555
  *  Theme        : Fuel Routing (optional dangerous side routes for fuel)
- *  Phase        : Phase 05 of 20 — Controls (Unified Keyboard & Pointer Bindings)
+ *  Phase        : Phase 06 of 20 — Core Rules (Preview Balance, Debit-Once & Tutorial Demo)
  * ============================================================================
  *
  *  20-PHASE ROADMAP (G0555 / fuel routing):
@@ -12,7 +12,8 @@
  *   03 [DONE] Scene art: Fuel Routing depot/pipelines, tutorial challenge, separated layers, inactive later hazards
  *   04 [DONE] Interactive objects: position, shape, state (idle/selected/completed), deterministic reset
  *   05 [DONE] Controls: unified keyboard & pointer action mapping, fuel units/cost tracking, blur clear
- *   06 [NEXT] Fuel can spawn pacing & respawn feedback
+ *   06 [DONE] Core rules: Level 1 fuel routing in updatePlaying(), preview balance, single-debit guard, tutorial demo
+ *   07 [NEXT] Oil slick traction loss & skid particle polish
  *   05 [ ]    Fuel consumption model (throttle / idle / boost)
  *   06 [ ]    Fuel can spawn pacing & respawn feedback
  *   07 [ ]    Oil slick traction loss & skid particle polish
@@ -63,6 +64,7 @@
     levelBadge: document.getElementById('levelBadge'),
     fuelText: document.getElementById('fuelText'),
     fuelFill: document.getElementById('fuelFill'),
+    fuelPreviewMarker: document.getElementById('fuelPreviewMarker'),
     lapText: document.getElementById('lapText'),
     timeText: document.getElementById('timeText'),
     scoreText: document.getElementById('scoreText'),
@@ -84,6 +86,7 @@
     tutStep2: document.getElementById('tutStep2'),
     tutStep3: document.getElementById('tutStep3'),
     tutHint: document.getElementById('tutHint'),
+    tutDemoBtn: document.getElementById('tutDemoBtn'),
     tutSkipBtn: document.getElementById('tutSkipBtn'),
     routeAlert: document.getElementById('routeAlert'),
     routeAlertText: document.getElementById('routeAlertText'),
@@ -686,38 +689,71 @@
     return { ok: true, routeId: valve.routeId, valveId: valve.id };
   }
 
-  function dispatchAction(actionId, source = 'unknown') {
-    const def = ACTIONS[actionId];
-    if (!def) return { ok: false, reason: 'unknown_action' };
+  // --------------------------------------------------------------------------
+  // PHASE 06: Balance Preview & Strict Single-Debit Transaction Rule
+  // --------------------------------------------------------------------------
+  function computeBalancePreview(actionId = state.controls.selectedAction) {
+    const def = ACTIONS[actionId] || ACTIONS.turbo_pulse;
+    const available = Math.floor(state.fuel);
+    const cost = def.cost;
+    const remaining = available - cost;
+    return {
+      actionId,
+      label: def.label,
+      available,
+      cost,
+      remaining,
+      legal: remaining >= 0,
+    };
+  }
 
-    const availBefore = Math.floor(state.fuel);
-    state.controls.availableFuelUnits = availBefore;
-    state.controls.selectedAction = actionId;
-    state.controls.selectedActionLabel = def.label;
-    state.controls.selectedActionCost = def.cost;
-    state.controls.lastInputSource = source;
+  function processPendingActionTx() {
+    const tx = state.controls.pendingAction;
+    if (!tx) return null;
 
-    if (availBefore < def.cost) {
+    // STRICT SINGLE-DEBIT GUARD: never debit the same transaction ID twice
+    if (tx.debited || state.controls.lastDebitedTxId === tx.txId) {
+      state.controls.pendingAction = null;
+      return { ok: false, reason: 'already_debited', txId: tx.txId };
+    }
+
+    const def = ACTIONS[tx.actionId];
+    if (!def) {
+      state.controls.pendingAction = null;
+      return { ok: false, reason: 'unknown_action', txId: tx.txId };
+    }
+
+    const before = Math.floor(state.fuel);
+    const remaining = before - def.cost;
+    tx.debited = true;
+    state.controls.pendingAction = null;
+
+    if (remaining < 0) {
+      state.controls.lastDebit = {
+        txId: tx.txId,
+        actionId: tx.actionId,
+        cost: def.cost,
+        before,
+        after: before,
+        remaining,
+        source: tx.source,
+        legal: false,
+      };
       state.controls.lastActionDelta = 0;
       state.controls.lastActionSpeedDelta = 0;
       spawnPopup(state.car.x, state.car.y - 22, `NEED ${def.cost}u FUEL`, '#fb7185');
       audio.playTone(180, 110, 0.12, 'sawtooth', 0.05);
-      updateHUD();
-      return { ok: false, reason: 'insufficient_fuel', actionId, cost: def.cost, available: availBefore };
+      return state.controls.lastDebit;
     }
 
-    let result = { ok: true };
+    // Debit ONCE
+    state.fuel = Math.max(0, state.fuel - def.cost);
+    state.controls.lastDebitedTxId = tx.txId;
+    state.controls.debitCount += 1;
     let speedDelta = 0;
+    let targetId = null;
 
-    if (actionId === 'select_route_a' || actionId === 'select_route_b' || actionId === 'select_route_c') {
-      result = selectRouteByIndex(def.routeIndex);
-    } else if (actionId === 'turbo_pulse') {
-      if (state.mode !== 'playing') {
-        updateHUD();
-        return { ok: false, reason: 'not_playing', actionId, cost: def.cost, available: availBefore };
-      }
-      // Exact deterministic fuel-cost burst shared by Space key and PULSE pointer button
-      state.fuel = Math.max(0, state.fuel - def.cost);
+    if (tx.actionId === 'turbo_pulse') {
       const fx = Math.cos(state.car.angle);
       const fy = Math.sin(state.car.angle);
       state.car.vx += fx * def.impulse;
@@ -725,15 +761,9 @@
       state.car.speed = Math.hypot(state.car.vx, state.car.vy);
       speedDelta = def.impulse;
       spawnBurst(state.car.x - fx * 14, state.car.y - fy * 14, '#fbbf24', 10, 120);
-      spawnPopup(state.car.x, state.car.y - 22, `PULSE -${def.cost}u`, '#fde68a');
+      spawnPopup(state.car.x, state.car.y - 22, `PULSE -${def.cost}u → ${Math.floor(state.fuel)}u`, '#fde68a');
       audio.playTone(260, 540, 0.14, 'triangle', 0.08);
-    } else if (actionId === 'fuel_scan') {
-      if (state.mode !== 'playing') {
-        updateHUD();
-        return { ok: false, reason: 'not_playing', actionId, cost: def.cost, available: availBefore };
-      }
-      // Exact deterministic fuel-cost nearest-can scan shared by F key and SCAN pointer button
-      state.fuel = Math.max(0, state.fuel - def.cost);
+    } else if (tx.actionId === 'fuel_scan') {
       let nearest = null;
       let bestDist = Infinity;
       for (const can of state.fuelCans) {
@@ -751,31 +781,138 @@
         nearest.state = 'selected';
         state.selectedObjectId = nearest.id;
         state.selectedRouteId = nearest.routeId;
+        targetId = nearest.id;
         spawnBurst(nearest.x, nearest.y, '#38bdf8', 12, 125);
-        spawnPopup(nearest.x, nearest.y - 18, `SCAN -${def.cost}u`, '#7dd3fc');
-        result = { ok: true, targetId: nearest.id };
+        spawnPopup(nearest.x, nearest.y - 18, `SCAN -${def.cost}u → ${Math.floor(state.fuel)}u`, '#7dd3fc');
       } else {
         spawnPopup(state.car.x, state.car.y - 22, 'NO ACTIVE FUEL', '#cbd5e1');
-        result = { ok: true, targetId: null };
       }
       audio.playTone(620, 920, 0.12, 'sine', 0.06);
     }
 
-    state.controls.availableFuelUnits = Math.floor(state.fuel);
+    const after = Math.floor(state.fuel);
+    state.controls.availableFuelUnits = after;
+    state.controls.previewRemaining = after - def.cost;
     state.controls.lastActionDelta = def.cost;
     state.controls.lastActionSpeedDelta = speedDelta;
-    updateHUD();
+    state.controls.lastDebit = {
+      txId: tx.txId,
+      actionId: tx.actionId,
+      cost: def.cost,
+      before,
+      after,
+      remaining: after,
+      speedDelta,
+      targetId,
+      source: tx.source,
+      legal: true,
+    };
+    return state.controls.lastDebit;
+  }
 
+  function dispatchAction(actionId, source = 'unknown', immediate = true) {
+    const def = ACTIONS[actionId];
+    if (!def) return { ok: false, reason: 'unknown_action' };
+
+    const preview = computeBalancePreview(actionId);
+    state.controls.availableFuelUnits = preview.available;
+    state.controls.selectedAction = actionId;
+    state.controls.selectedActionLabel = def.label;
+    state.controls.selectedActionCost = def.cost;
+    state.controls.previewRemaining = preview.remaining;
+    state.controls.lastInputSource = source;
+
+    if (!preview.legal) {
+      state.controls.lastActionDelta = 0;
+      state.controls.lastActionSpeedDelta = 0;
+      spawnPopup(state.car.x, state.car.y - 22, `NEED ${def.cost}u FUEL`, '#fb7185');
+      audio.playTone(180, 110, 0.12, 'sawtooth', 0.05);
+      updateHUD();
+      return { ok: false, reason: 'insufficient_fuel', actionId, cost: def.cost, available: preview.available, previewRemaining: preview.remaining };
+    }
+
+    let result = { ok: true };
+    let speedDelta = 0;
+
+    if (actionId === 'select_route_a' || actionId === 'select_route_b' || actionId === 'select_route_c') {
+      result = selectRouteByIndex(def.routeIndex);
+      state.controls.lastActionDelta = 0;
+      state.controls.lastActionSpeedDelta = 0;
+      state.controls.availableFuelUnits = Math.floor(state.fuel);
+      state.controls.previewRemaining = state.controls.availableFuelUnits;
+      updateHUD();
+      return {
+        ...result,
+        actionId,
+        source,
+        cost: 0,
+        availableBefore: preview.available,
+        availableAfter: state.controls.availableFuelUnits,
+        previewRemaining: state.controls.previewRemaining,
+        speedDelta: 0,
+        selectedRouteId: state.selectedRouteId,
+        selectedObjectId: state.selectedObjectId,
+      };
+    }
+
+    if (state.mode !== 'playing') {
+      updateHUD();
+      return { ok: false, reason: 'not_playing', actionId, cost: def.cost, available: preview.available, previewRemaining: preview.remaining };
+    }
+
+    // Queue single-debit transaction for updatePlaying()
+    const txId = ++state.controls.nextTxId;
+    state.controls.pendingAction = { txId, actionId, source, debited: false };
+
+    let txResult = null;
+    if (immediate) {
+      txResult = processPendingActionTx();
+      speedDelta = txResult ? txResult.speedDelta || 0 : 0;
+      if (txResult && txResult.targetId) result.targetId = txResult.targetId;
+    }
+
+    updateHUD();
     return {
       ...result,
+      ok: txResult ? txResult.legal : true,
+      txId,
       actionId,
       source,
       cost: def.cost,
-      availableBefore: availBefore,
-      availableAfter: state.controls.availableFuelUnits,
+      availableBefore: preview.available,
+      availableAfter: Math.floor(state.fuel),
+      previewRemaining: Math.floor(state.fuel) - def.cost,
       speedDelta,
+      debitCount: state.controls.debitCount,
       selectedRouteId: state.selectedRouteId,
       selectedObjectId: state.selectedObjectId,
+    };
+  }
+
+  function demonstrateLegalMove() {
+    if (state.mode !== 'playing') {
+      startRace(0);
+    }
+    const routeRes = dispatchAction('select_route_a', 'demo');
+    const beforeFuel = Math.floor(state.fuel);
+    const preview = computeBalancePreview('fuel_scan');
+    const scanRes = dispatchAction('fuel_scan', 'demo', false);
+    // Process queued transaction inside the existing updatePlaying() rule step
+    processPendingActionTx();
+    const afterFuel = Math.floor(state.fuel);
+    const msg = `DEMO: BAY A + SCAN (-2u) ${beforeFuel}u→${afterFuel}u ✓`;
+    state.tutorial.lastDemoResult = msg;
+    spawnPopup(state.car.x, state.car.y - 36, msg, '#4ade80');
+    updateHUD();
+    return {
+      routeId: routeRes.routeId,
+      previewRemaining: preview.remaining,
+      beforeFuel,
+      afterFuel,
+      txId: scanRes.txId,
+      debitCount: state.controls.debitCount,
+      targetId: state.controls.lastDebit ? state.controls.lastDebit.targetId : null,
+      message: msg,
     };
   }
 
@@ -877,6 +1014,12 @@
       selectedAction: 'turbo_pulse',
       selectedActionLabel: 'PULSE',
       selectedActionCost: 8,
+      previewRemaining: 92,
+      nextTxId: 0,
+      lastDebitedTxId: -1,
+      debitCount: 0,
+      pendingAction: null,
+      lastDebit: null,
       lastInputSource: 'none',
       lastActionDelta: 0,
       lastActionSpeedDelta: 0,
@@ -1486,10 +1629,12 @@
     return exportInteractiveSummary();
   };
   window.__FUEL_RUSH_DISPATCH_ACTION__ = dispatchAction;
+  window.__FUEL_RUSH_DEMO_LEGAL_MOVE__ = demonstrateLegalMove;
   window.__FUEL_RUSH_CLEAR_HELD__ = clearHeldInputs;
   window.__FUEL_RUSH_GET_CONTROLS__ = () => ({
     ...state.controls,
     heldActions: { ...state.controls.heldActions },
+    preview: computeBalancePreview(),
     fuel: state.fuel,
   });
 
@@ -1623,6 +1768,15 @@
     };
 
     state.elapsed = 0;
+    state.controls.availableFuelUnits = 100;
+    state.controls.previewRemaining = 100 - state.controls.selectedActionCost;
+    state.controls.nextTxId = 0;
+    state.controls.lastDebitedTxId = -1;
+    state.controls.debitCount = 0;
+    state.controls.pendingAction = null;
+    state.controls.lastDebit = null;
+    state.controls.lastActionDelta = 0;
+    state.controls.lastActionSpeedDelta = 0;
     state.lap = 1;
     state.score = 0;
     state.fuel = 100;
@@ -1829,6 +1983,11 @@
     if (state.goBannerTimer > 0) state.goBannerTimer = Math.max(0, state.goBannerTimer - dt);
     if (state.hitCooldown > 0) state.hitCooldown = Math.max(0, state.hitCooldown - dt);
     if (state.shakeTime > 0) state.shakeTime = Math.max(0, state.shakeTime - dt);
+
+    // 0. Process any queued fuel-routing action inside existing updatePlaying() (debit ONCE)
+    if (state.controls.pendingAction) {
+      processPendingActionTx();
+    }
 
     // 1. Gather unified held controls (cleared on blur/pause/menu)
     const ha = state.controls.heldActions;
@@ -2180,9 +2339,23 @@
     ui.scoreText.textContent = String(state.score);
     ui.speedText.textContent = `${Math.round(state.car.speed * 0.42)} km/h`;
 
-    state.controls.availableFuelUnits = Math.floor(state.fuel);
+    const preview = computeBalancePreview();
+    state.controls.availableFuelUnits = preview.available;
+    state.controls.previewRemaining = preview.remaining;
+
+    if (ui.fuelPreviewMarker) {
+      ui.fuelPreviewMarker.style.left = `${clamp(preview.remaining, 0, 100)}%`;
+      ui.fuelPreviewMarker.classList.toggle('short', !preview.legal);
+    }
+
     if (ui.unitsCostReadout) {
-      ui.unitsCostReadout.textContent = `AVAIL: ${state.controls.availableFuelUnits}u | ${state.controls.selectedActionLabel}: ${state.controls.selectedActionCost}u`;
+      if (preview.legal) {
+        ui.unitsCostReadout.classList.remove('short');
+        ui.unitsCostReadout.textContent = `AVAIL: ${preview.available}u | ${preview.label}: -${preview.cost}u → ${preview.remaining}u`;
+      } else {
+        ui.unitsCostReadout.classList.add('short');
+        ui.unitsCostReadout.textContent = `AVAIL: ${preview.available}u | ${preview.label}: -${preview.cost}u (SHORT)`;
+      }
     }
     if (ui.objectsStatus) {
       const doneCount = state.interactiveObjects.filter((o) => o.state === 'completed').length;
@@ -2847,6 +3020,7 @@
   ui.pauseMenuBtn.addEventListener('click', returnToMenu);
   ui.resultMenuBtn.addEventListener('click', returnToMenu);
   ui.muteBtn.addEventListener('click', toggleMute);
+  ui.tutDemoBtn.addEventListener('click', demonstrateLegalMove);
   ui.tutSkipBtn.addEventListener('click', skipTutorial);
 
   // Unified pointer bindings (map straight to the exact same dispatchAction() as keyboard)
@@ -2863,7 +3037,7 @@
     });
   });
 
-  // Boot Phase 05 unified controls into live menu preview
+  // Boot Phase 06 core rules into live menu preview
   loadLevel(0);
   showOverlay(ui.startOverlay);
   requestAnimationFrame(tick);
