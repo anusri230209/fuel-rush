@@ -2,8 +2,8 @@
 <html lang="en">
 <head>
   <!--
-    FUEL RUSH — G0555 / Fuel Routing / Step 02 of 20
-    Phase 2: 960x540 logical canvas fit, reserved instruction/retry bar, pointer mapping
+    FUEL RUSH — G0555 / Fuel Routing / Step 03 of 20
+    Phase 3: Original 2D Fuel Routing scene art, separated layers, tutorial challenge & inactive later hazards
   -->
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
@@ -64,6 +64,18 @@
       <div class="canvas-frame">
         <canvas id="gameCanvas" width="960" height="540" aria-label="Fuel Rush 960 by 540 racing canvas"></canvas>
 
+        <!-- Compact top tutorial challenge strip (sits in empty top margin above track) -->
+        <div id="tutorialBar" class="tutorial-bar hidden" aria-live="polite">
+          <span class="tut-tag">TUTORIAL</span>
+          <span id="tutStep1" class="tut-step active">1. Enter Bay A</span>
+          <span class="tut-sep">&rsaquo;</span>
+          <span id="tutStep2" class="tut-step">2. Grab Fuel</span>
+          <span class="tut-sep">&rsaquo;</span>
+          <span id="tutStep3" class="tut-step">3. Finish Lap 1</span>
+          <span id="tutHint" class="tut-hint">Later hazards INACTIVE</span>
+          <button id="tutSkipBtn" class="tut-skip-btn" type="button" title="Skip tutorial and activate all hazards">SKIP</button>
+        </div>
+
         <!-- Dynamic floating route indicator -->
         <div id="routeAlert" class="route-alert hidden" aria-live="polite">
           <span class="route-dot"></span>
@@ -73,7 +85,7 @@
         <!-- START OVERLAY (Phase 1 Working Start) -->
         <section id="startOverlay" class="overlay visible" aria-label="Start game">
           <div class="overlay-card start-card">
-            <div class="eyebrow">G0555 &bull; FUEL ROUTING &bull; STEP 02 OF 20</div>
+            <div class="eyebrow">G0555 &bull; FUEL ROUTING &bull; STEP 03 OF 20</div>
             <h1 class="game-logo">FUEL<span>RUSH</span></h1>
             <p class="tagline">
               Stay fast on the main highway — or dive into narrow, hazard-filled
@@ -84,12 +96,12 @@
               <button type="button" class="level-pill active" data-level="0">
                 <span class="pill-num">LEVEL 1</span>
                 <span class="pill-name">Canyon Bypass</span>
-                <span class="pill-meta">Daylight &bull; 3 Laps &bull; Moderate Hazards</span>
+                <span class="pill-meta">Tutorial Challenge &bull; Later Hazards Parked</span>
               </button>
               <button type="button" class="level-pill" data-level="1">
                 <span class="pill-num">LEVEL 2</span>
                 <span class="pill-name">Night Refinery</span>
-                <span class="pill-meta">Twilight &bull; 3 Laps &bull; Tight Side Cuts</span>
+                <span class="pill-meta">Twilight Depot &bull; Hazards Unlock Lap 2</span>
               </button>
             </div>
 
@@ -169,7 +181,7 @@
       <div class="footer-controls">
         <span id="pointerCoords" class="pointer-readout" title="Mapped 960x540 logical pointer coordinates">PTR: ---, ---</span>
         <button id="barRetryBtn" class="footer-retry-btn" type="button" title="Retry Race (R)" disabled>RETRY</button>
-        <span class="footer-right">Phase 02 / 20 &bull; 960&times;540</span>
+        <span class="footer-right">Phase 03 / 20 &bull; Scene Art</span>
       </div>
     </footer>
   </div>

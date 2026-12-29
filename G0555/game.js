@@ -3,14 +3,14 @@
  *  FUEL RUSH
  *  Project Code : G0555
  *  Theme        : Fuel Routing (optional dangerous side routes for fuel)
- *  Phase        : Phase 02 of 20 — Canvas Layout (960x540 & Pointer Mapping)
+ *  Phase        : Phase 03 of 20 — Scene Art, Tutorial Challenge & Layer Separation
  * ============================================================================
  *
  *  20-PHASE ROADMAP (G0555 / fuel routing):
  *   01 [DONE] Project setup (index.html, style.css, game.js), Canvas, 2 levels, Start flow
  *   02 [DONE] Canvas layout: 960x540 logical fit, reserved instruction/retry bar, pointer mapping
- *   03 [NEXT] Car steering & drift physics tuning
- *   04 [ ]    Side-route fork signage & entry speed zones
+ *   03 [DONE] Scene art: Fuel Routing depot/pipelines, tutorial challenge, separated layers, inactive later hazards
+ *   04 [NEXT] Side-route fork signage & entry speed zones
  *   05 [ ]    Fuel consumption model (throttle / idle / boost)
  *   06 [ ]    Fuel can spawn pacing & respawn feedback
  *   07 [ ]    Oil slick traction loss & skid particle polish
@@ -70,6 +70,12 @@
     restartBtn: document.getElementById('restartBtn'),
     barRetryBtn: document.getElementById('barRetryBtn'),
     pointerCoords: document.getElementById('pointerCoords'),
+    tutorialBar: document.getElementById('tutorialBar'),
+    tutStep1: document.getElementById('tutStep1'),
+    tutStep2: document.getElementById('tutStep2'),
+    tutStep3: document.getElementById('tutStep3'),
+    tutHint: document.getElementById('tutHint'),
+    tutSkipBtn: document.getElementById('tutSkipBtn'),
     routeAlert: document.getElementById('routeAlert'),
     routeAlertText: document.getElementById('routeAlertText'),
     startOverlay: document.getElementById('startOverlay'),
@@ -336,6 +342,7 @@
         {
           id: 'east-chute',
           name: 'East Fuel Chute',
+          bayLabel: 'BAY A',
           halfWidth: 26,
           points: [
             [786, 126],
@@ -351,6 +358,7 @@
           hazards: [
             {
               type: 'sweeper',
+              tier: 1,
               ax: 682,
               ay: 274,
               bx: 758,
@@ -364,6 +372,7 @@
         {
           id: 'south-trench',
           name: 'South Mesa Trench',
+          bayLabel: 'BAY B',
           halfWidth: 26,
           points: [
             [666, 445],
@@ -379,6 +388,7 @@
           hazards: [
             {
               type: 'sweeper',
+              tier: 2,
               ax: 480,
               ay: 330,
               bx: 480,
@@ -392,6 +402,7 @@
         {
           id: 'west-rim',
           name: 'West Canyon Rim',
+          bayLabel: 'BAY C',
           halfWidth: 25,
           points: [
             [184, 408],
@@ -407,6 +418,7 @@
           hazards: [
             {
               type: 'sweeper',
+              tier: 2,
               ax: 204,
               ay: 268,
               bx: 278,
@@ -485,6 +497,7 @@
         {
           id: 'pipe-alley',
           name: 'Pipe Alley Cut',
+          bayLabel: 'BAY A',
           halfWidth: 24,
           points: [
             [786, 124],
@@ -501,6 +514,7 @@
           hazards: [
             {
               type: 'sweeper',
+              tier: 1,
               ax: 682,
               ay: 244,
               bx: 756,
@@ -511,6 +525,7 @@
             },
             {
               type: 'sweeper',
+              tier: 2,
               ax: 754,
               ay: 298,
               bx: 682,
@@ -524,6 +539,7 @@
         {
           id: 'boiler-trench',
           name: 'Boiler Trench',
+          bayLabel: 'BAY B',
           halfWidth: 24,
           points: [
             [664, 444],
@@ -543,6 +559,7 @@
           hazards: [
             {
               type: 'sweeper',
+              tier: 2,
               ax: 480,
               ay: 334,
               bx: 480,
@@ -556,6 +573,7 @@
         {
           id: 'tanker-cut',
           name: 'Tanker Cut',
+          bayLabel: 'BAY C',
           halfWidth: 24,
           points: [
             [176, 412],
@@ -572,6 +590,7 @@
           hazards: [
             {
               type: 'sweeper',
+              tier: 2,
               ax: 204,
               ay: 270,
               bx: 274,
@@ -684,7 +703,15 @@
       down: false,
     },
     pointerRipples: [],
+    laterHazardsActive: false,
+    tutorial: {
+      active: false,
+      enteredSideRoute: false,
+      collectedFuel: false,
+      completed: false,
+    },
     fuelCans: [],
+    oilPatches: [],
     hazards: [],
     particles: [],
     popups: [],
@@ -747,24 +774,53 @@
     bgCtx.fillStyle = grad;
     bgCtx.fillRect(0, 0, LOGICAL_WIDTH, LOGICAL_HEIGHT);
 
-    // Subtle ground texture bands / grid
+    // 1b. Layered canyon contour strata / industrial deck floor plates
     bgCtx.save();
     if (level.nightMode) {
-      bgCtx.strokeStyle = 'rgba(148, 163, 184, 0.06)';
+      bgCtx.strokeStyle = 'rgba(148, 163, 184, 0.08)';
       bgCtx.lineWidth = 1;
-      for (let x = 0; x < LOGICAL_WIDTH; x += 40) {
+      for (let x = 0; x < LOGICAL_WIDTH; x += 48) {
         bgCtx.beginPath();
         bgCtx.moveTo(x, 0);
         bgCtx.lineTo(x, LOGICAL_HEIGHT);
         bgCtx.stroke();
       }
-      for (let y = 0; y < LOGICAL_HEIGHT; y += 40) {
+      for (let y = 0; y < LOGICAL_HEIGHT; y += 48) {
         bgCtx.beginPath();
         bgCtx.moveTo(0, y);
         bgCtx.lineTo(LOGICAL_WIDTH, y);
         bgCtx.stroke();
       }
+      // Warm depot floodlight pools
+      const lightCenters = [
+        [480, 236, 175],
+        [720, 270, 95],
+        [480, 360, 100],
+        [242, 270, 95],
+      ];
+      for (const [lx, ly, lr] of lightCenters) {
+        const lg = bgCtx.createRadialGradient(lx, ly, 8, lx, ly, lr);
+        lg.addColorStop(0, 'rgba(251, 191, 36, 0.14)');
+        lg.addColorStop(1, 'rgba(251, 191, 36, 0)');
+        bgCtx.fillStyle = lg;
+        bgCtx.beginPath();
+        bgCtx.arc(lx, ly, lr, 0, Math.PI * 2);
+        bgCtx.fill();
+      }
     } else {
+      // Sculpted canyon contour rings radiating from central fuel depot
+      const strataColors = [
+        'rgba(128, 66, 32, 0.14)',
+        'rgba(164, 96, 52, 0.11)',
+        'rgba(255, 224, 184, 0.09)',
+      ];
+      for (let s = 0; s < 3; s++) {
+        bgCtx.strokeStyle = strataColors[s];
+        bgCtx.lineWidth = 2;
+        bgCtx.beginPath();
+        bgCtx.ellipse(480, 244, 178 + s * 28, 86 + s * 18, 0, 0, Math.PI * 2);
+        bgCtx.stroke();
+      }
       for (let i = 0; i < 65; i++) {
         const px = ((i * 193) % LOGICAL_WIDTH);
         const py = ((i * 97) % LOGICAL_HEIGHT);
@@ -772,6 +828,60 @@
         bgCtx.beginPath();
         bgCtx.ellipse(px, py, 24 + (i % 20), 6 + (i % 8), -0.15, 0, Math.PI * 2);
         bgCtx.fill();
+      }
+    }
+    bgCtx.restore();
+
+    // 1c. Fuel Routing Steel Pipeline Network (connects central depot to each side-route bay!)
+    bgCtx.save();
+    bgCtx.lineCap = 'round';
+    bgCtx.lineJoin = 'round';
+    const depotX = 480;
+    const depotY = 238;
+    const pipeTargets = level.sideRoutes.map((sr) => {
+      const mid = sr.points[Math.floor(sr.points.length / 2)];
+      return [mid[0], mid[1]];
+    });
+    for (const [tx, ty] of pipeTargets) {
+      // Pipe ground shadow
+      bgCtx.strokeStyle = 'rgba(0, 0, 0, 0.34)';
+      bgCtx.lineWidth = 10;
+      bgCtx.beginPath();
+      bgCtx.moveTo(depotX + 3, depotY + 4);
+      bgCtx.lineTo(tx + 3, ty + 4);
+      bgCtx.stroke();
+
+      // Outer steel pipe jacket
+      bgCtx.strokeStyle = level.nightMode ? '#475569' : '#6b5344';
+      bgCtx.lineWidth = 8;
+      bgCtx.beginPath();
+      bgCtx.moveTo(depotX, depotY);
+      bgCtx.lineTo(tx, ty);
+      bgCtx.stroke();
+
+      // Highlight stripe along pipe
+      bgCtx.strokeStyle = level.nightMode ? '#38bdf8' : '#f59e0b';
+      bgCtx.lineWidth = 2.2;
+      bgCtx.beginPath();
+      bgCtx.moveTo(depotX, depotY);
+      bgCtx.lineTo(tx, ty);
+      bgCtx.stroke();
+
+      // Pipe joint flanges & red valve wheel halfway to bay
+      for (const f of [0.35, 0.55, 0.72]) {
+        const fx = lerp(depotX, tx, f);
+        const fy = lerp(depotY, ty, f);
+        bgCtx.fillStyle = '#1e293b';
+        bgCtx.beginPath();
+        bgCtx.arc(fx, fy, f === 0.55 ? 6 : 4, 0, Math.PI * 2);
+        bgCtx.fill();
+        if (f === 0.55) {
+          bgCtx.strokeStyle = level.nightMode ? '#fb7185' : '#ef4444';
+          bgCtx.lineWidth = 2;
+          bgCtx.beginPath();
+          bgCtx.arc(fx, fy, 4.5, 0, Math.PI * 2);
+          bgCtx.stroke();
+        }
       }
     }
     bgCtx.restore();
@@ -846,55 +956,56 @@
       bgCtx.restore();
     }
 
-    // Main highway painted dashed centerline
+    // Main highway painted dashed centerline + subtle worn racing groove
     bgCtx.save();
+    tracePolyline(bgCtx, level.mainLoop, true);
+    bgCtx.strokeStyle = 'rgba(10, 12, 16, 0.22)';
+    bgCtx.lineWidth = level.mainHalfWidth * 0.9;
+    bgCtx.stroke();
+
     bgCtx.setLineDash([20, 20]);
     tracePolyline(bgCtx, level.mainLoop, true);
     bgCtx.strokeStyle = p.dash;
-    bgCtx.lineWidth = 3.5;
+    bgCtx.lineWidth = 3;
     bgCtx.stroke();
     bgCtx.restore();
 
-    // 5. Fork "FUEL ->" stencil hints near side route entrances
+    // 5. Static painted fork bay stencils & directional chevron arrows on asphalt
     bgCtx.save();
-    bgCtx.font = '800 10px Consolas, monospace';
+    bgCtx.font = '800 9px Consolas, monospace';
     bgCtx.textAlign = 'center';
     bgCtx.textBaseline = 'middle';
     for (const sr of level.sideRoutes) {
       const p0 = sr.points[0];
       const p1 = sr.points[1];
-      const mx = lerp(p0[0], p1[0], 0.42);
-      const my = lerp(p0[1], p1[1], 0.42);
-      bgCtx.fillStyle = 'rgba(20, 16, 12, 0.72)';
-      bgCtx.fillRect(mx - 24, my - 9, 48, 18);
+      const ang = Math.atan2(p1[1] - p0[1], p1[0] - p0[0]);
+      // Painted arrow chevron at fork entry
+      const ax = lerp(p0[0], p1[0], 0.2);
+      const ay = lerp(p0[1], p1[1], 0.2);
+      bgCtx.save();
+      bgCtx.translate(ax, ay);
+      bgCtx.rotate(ang);
+      bgCtx.strokeStyle = level.nightMode ? 'rgba(251, 113, 133, 0.7)' : 'rgba(253, 224, 71, 0.78)';
+      bgCtx.lineWidth = 2.5;
+      bgCtx.beginPath();
+      bgCtx.moveTo(-6, -8); bgCtx.lineTo(4, 0); bgCtx.lineTo(-6, 8);
+      bgCtx.stroke();
+      bgCtx.restore();
+
+      const mx = lerp(p0[0], p1[0], 0.45);
+      const my = lerp(p0[1], p1[1], 0.45);
+      bgCtx.fillStyle = 'rgba(16, 18, 24, 0.78)';
+      bgCtx.fillRect(mx - 24, my - 8, 48, 16);
       bgCtx.strokeStyle = p.sideBorder;
       bgCtx.lineWidth = 1.2;
-      bgCtx.strokeRect(mx - 24, my - 9, 48, 18);
+      bgCtx.strokeRect(mx - 24, my - 8, 48, 16);
       bgCtx.fillStyle = '#fde68a';
-      bgCtx.fillText('FUEL!', mx, my + 0.5);
+      bgCtx.fillText(sr.bayLabel || 'FUEL', mx, my + 0.5);
     }
     bgCtx.restore();
 
-    // 6. Oil slicks inside side routes
-    for (const sr of level.sideRoutes) {
-      for (const oil of sr.oilPatches) {
-        bgCtx.save();
-        bgCtx.translate(oil.x, oil.y);
-        bgCtx.rotate(oil.angle);
-        const og = bgCtx.createRadialGradient(0, 0, 2, 0, 0, oil.rx);
-        og.addColorStop(0, '#090b10');
-        og.addColorStop(0.65, '#16202e');
-        og.addColorStop(1, 'rgba(56, 189, 248, 0.45)');
-        bgCtx.fillStyle = og;
-        bgCtx.beginPath();
-        bgCtx.ellipse(0, 0, oil.rx, oil.ry, 0, 0, Math.PI * 2);
-        bgCtx.fill();
-        bgCtx.strokeStyle = 'rgba(125, 211, 252, 0.35)';
-        bgCtx.lineWidth = 1.5;
-        bgCtx.stroke();
-        bgCtx.restore();
-      }
-    }
+    // NOTE (Phase 03): Interactive oil slicks moved OFF bgCanvas into drawOilPatches()
+    // so the background layer contains ZERO usable/interactive objects.
 
     // 7. Start / Finish Checkered Line
     const fl = level.finishLine;
@@ -969,15 +1080,69 @@
       }
     }
 
+    // 8b. Central Fuel Routing Depot Architecture (rich non-interactive diorama art)
+    bgCtx.save();
+    if (!level.nightMode) {
+      // Corrugated pump station roof
+      bgCtx.fillStyle = 'rgba(0, 0, 0, 0.24)';
+      bgCtx.fillRect(422, 200, 56, 36);
+      bgCtx.fillStyle = '#5c4b40';
+      bgCtx.strokeStyle = '#d6c5b3';
+      bgCtx.lineWidth = 1.5;
+      bgCtx.fillRect(418, 196, 56, 36);
+      bgCtx.strokeRect(418, 196, 56, 36);
+      bgCtx.strokeStyle = 'rgba(255,255,255,0.16)';
+      bgCtx.lineWidth = 1;
+      for (let rx = 426; rx < 474; rx += 8) {
+        bgCtx.beginPath(); bgCtx.moveTo(rx, 196); bgCtx.lineTo(rx, 232); bgCtx.stroke();
+      }
+
+      // Twin cylindrical fuel silos
+      for (const [sx, sy] of [[506, 210], [546, 210]]) {
+        bgCtx.fillStyle = 'rgba(0,0,0,0.28)';
+        bgCtx.beginPath(); bgCtx.arc(sx + 4, sy + 5, 16, 0, Math.PI * 2); bgCtx.fill();
+        bgCtx.fillStyle = '#cbd5e1';
+        bgCtx.strokeStyle = '#475569';
+        bgCtx.lineWidth = 1.5;
+        bgCtx.beginPath(); bgCtx.arc(sx, sy, 16, 0, Math.PI * 2); bgCtx.fill(); bgCtx.stroke();
+        bgCtx.strokeStyle = '#ea580c';
+        bgCtx.lineWidth = 2.5;
+        bgCtx.beginPath(); bgCtx.arc(sx, sy, 10, 0, Math.PI * 2); bgCtx.stroke();
+      }
+
+      // Small solar panel rack
+      bgCtx.fillStyle = '#1e3a8a';
+      bgCtx.strokeStyle = '#93c5fd';
+      bgCtx.lineWidth = 1.2;
+      bgCtx.fillRect(380, 224, 28, 16);
+      bgCtx.strokeRect(380, 224, 28, 16);
+      bgCtx.beginPath();
+      bgCtx.moveTo(394, 224); bgCtx.lineTo(394, 240);
+      bgCtx.moveTo(380, 232); bgCtx.lineTo(408, 232);
+      bgCtx.stroke();
+    } else {
+      // Glowing refinery control room strip & manifold rings
+      bgCtx.fillStyle = '#0f172a';
+      bgCtx.strokeStyle = '#38bdf8';
+      bgCtx.lineWidth = 1.5;
+      bgCtx.fillRect(452, 260, 56, 20);
+      bgCtx.strokeRect(452, 260, 56, 20);
+      for (let wx = 458; wx <= 496; wx += 12) {
+        bgCtx.fillStyle = '#fbbf24';
+        bgCtx.fillRect(wx, 266, 7, 6);
+      }
+    }
+    bgCtx.restore();
+
     // Center watermark label (positioned safely clear of side routes)
     bgCtx.save();
     bgCtx.textAlign = 'center';
-    const labelY = level.nightMode ? 304 : 238;
-    bgCtx.fillStyle = level.nightMode ? 'rgba(226, 232, 240, 0.5)' : 'rgba(58, 30, 14, 0.65)';
+    const labelY = level.nightMode ? 304 : 254;
+    bgCtx.fillStyle = level.nightMode ? 'rgba(226, 232, 240, 0.62)' : 'rgba(58, 30, 14, 0.72)';
     bgCtx.font = '800 17px Impact, "Arial Narrow", sans-serif';
     bgCtx.fillText(p.centerLabel, LOGICAL_WIDTH / 2, labelY);
     bgCtx.font = '700 10px Consolas, monospace';
-    bgCtx.fillText('G0555 • TAKE SIDE ROUTES FOR FUEL', LOGICAL_WIDTH / 2, labelY + 16);
+    bgCtx.fillText('G0555 • FUEL ROUTING DEPOT', LOGICAL_WIDTH / 2, labelY + 15);
     bgCtx.restore();
 
     // Subtle track border + corner calibration ticks (verify 960x540 bounds)
@@ -1011,8 +1176,9 @@
     buildStaticBackground(state.level);
     skidCtx.clearRect(0, 0, LOGICAL_WIDTH, LOGICAL_HEIGHT);
 
-    // Build fuel pickups from level side routes
+    // Build fuel pickups from level side routes (usable object layer)
     state.fuelCans = [];
+    state.oilPatches = [];
     for (const sr of state.level.sideRoutes) {
       for (const node of sr.fuelNodes) {
         state.fuelCans.push({
@@ -1020,21 +1186,41 @@
           y: node.y,
           amount: node.amount,
           bonus: node.bonus,
+          routeId: sr.id,
           routeName: sr.name,
           active: true,
           respawnTimer: 0,
+          respawnDuration: 8.5,
         });
+      }
+      for (const oil of sr.oilPatches) {
+        state.oilPatches.push({ ...oil });
       }
     }
 
-    // Build animated hazard barriers
+    // Build hazard barriers — keep later hazards (tier 2, plus L1 tutorial bay) INACTIVE initially!
+    const isTutorialLevel = state.levelIndex === 0;
+    state.laterHazardsActive = false;
+    state.tutorial = {
+      active: isTutorialLevel,
+      enteredSideRoute: false,
+      collectedFuel: false,
+      completed: !isTutorialLevel,
+    };
+
     state.hazards = [];
     for (const sr of state.level.sideRoutes) {
       for (const hz of sr.hazards) {
+        const tier = hz.tier || 2;
+        const startActive = isTutorialLevel ? false : tier === 1;
         state.hazards.push({
           ...hz,
-          x: (hz.ax + hz.bx) * 0.5,
-          y: (hz.ay + hz.by) * 0.5,
+          tier,
+          routeId: sr.id,
+          active: startActive,
+          // Inactive hazards stay visibly parked at anchor ax,ay
+          x: startActive ? (hz.ax + hz.bx) * 0.5 : hz.ax,
+          y: startActive ? (hz.ay + hz.by) * 0.5 : hz.ay,
         });
       }
     }
@@ -1123,15 +1309,42 @@
     ui.pauseBtn.disabled = true;
     ui.restartBtn.disabled = true;
     ui.barRetryBtn.disabled = true;
+    ui.tutorialBar.classList.add('hidden');
     ui.routeAlert.classList.add('hidden');
     loadLevel(state.levelIndex);
     showOverlay(ui.startOverlay);
     audio.updateEngine(0, false, false);
   }
 
+  function activateLaterHazards(reasonText = 'LATER HAZARDS ACTIVE!') {
+    if (state.laterHazardsActive) return;
+    state.laterHazardsActive = true;
+    let woken = 0;
+    for (const hz of state.hazards) {
+      if (!hz.active) {
+        hz.active = true;
+        woken += 1;
+        spawnBurst(hz.x, hz.y, '#fb7185', 10, 110);
+      }
+    }
+    if (woken > 0) {
+      audio.playTone(330, 520, 0.18, 'sawtooth', 0.06);
+      spawnPopup(LOGICAL_WIDTH / 2, 120, reasonText, '#fb7185');
+    }
+  }
+
+  function skipTutorial() {
+    if (!state.tutorial.active) return;
+    state.tutorial.active = false;
+    state.tutorial.completed = true;
+    activateLaterHazards('TUTORIAL SKIPPED • HAZARDS LIVE');
+    updateHUD();
+  }
+
   function finishRace(won) {
     state.mode = won ? 'win' : 'gameover';
     ui.pauseBtn.disabled = true;
+    ui.tutorialBar.classList.add('hidden');
     ui.routeAlert.classList.add('hidden');
     audio.updateEngine(0, false, false);
 
@@ -1212,6 +1425,12 @@
   function updateHazards(dt) {
     state.worldTime += dt;
     for (const hz of state.hazards) {
+      // Keep inactive / later hazards parked in their standby safety bay
+      if (!hz.active) {
+        hz.x = hz.ax;
+        hz.y = hz.ay;
+        continue;
+      }
       const t = 0.5 + 0.5 * Math.sin(state.worldTime * hz.speed + hz.phase);
       hz.x = lerp(hz.ax, hz.bx, t);
       hz.y = lerp(hz.ay, hz.by, t);
@@ -1254,20 +1473,26 @@
     state.currentSideRouteName = state.inSideRoute ? sideName : '';
     state.offRoad = !onMain && !onSide;
 
-    // Oil slick check (rotate car offset into oil ellipse local space)
+    // Advance Tutorial Challenge Step 1 when player enters a fuel side route
+    if (state.tutorial.active && !state.tutorial.enteredSideRoute && state.inSideRoute) {
+      state.tutorial.enteredSideRoute = true;
+      state.score += 100;
+      spawnPopup(car.x, car.y - 22, 'STEP 1 DONE +100', '#4ade80');
+      audio.playTone(494, 659, 0.12, 'triangle', 0.08);
+    }
+
+    // Oil slick check (uses separated interactive state.oilPatches layer)
     let onOil = false;
     if (onSide) {
-      for (const sr of level.sideRoutes) {
-        for (const oil of sr.oilPatches) {
-          const dx = car.x - oil.x;
-          const dy = car.y - oil.y;
-          const cos = Math.cos(-oil.angle);
-          const sin = Math.sin(-oil.angle);
-          const lx = dx * cos - dy * sin;
-          const ly = dx * sin + dy * cos;
-          if ((lx * lx) / (oil.rx * oil.rx) + (ly * ly) / (oil.ry * oil.ry) <= 1.0) {
-            onOil = true;
-          }
+      for (const oil of state.oilPatches) {
+        const dx = car.x - oil.x;
+        const dy = car.y - oil.y;
+        const cos = Math.cos(-oil.angle);
+        const sin = Math.sin(-oil.angle);
+        const lx = dx * cos - dy * sin;
+        const ly = dx * sin + dy * cos;
+        if ((lx * lx) / (oil.rx * oil.rx) + (ly * ly) / (oil.ry * oil.ry) <= 1.0) {
+          onOil = true;
         }
       }
     }
@@ -1430,11 +1655,20 @@
         audio.fuelPickup();
         spawnBurst(can.x, can.y, '#22c55e', 14, 150);
         spawnPopup(can.x, can.y - 16, `+${can.amount} FUEL`, '#4ade80');
+
+        // Advance Tutorial Challenge Step 2 when grabbing fuel inside a side route
+        if (state.tutorial.active && !state.tutorial.collectedFuel) {
+          state.tutorial.enteredSideRoute = true;
+          state.tutorial.collectedFuel = true;
+          state.score += 150;
+          spawnPopup(can.x, can.y - 34, 'TUTORIAL FUEL +150', '#fde68a');
+        }
       }
     }
 
-    // 7. Moving hazard barrier collisions
+    // 7. Moving hazard barrier collisions (inactive later hazards do NOT collide)
     for (const hz of state.hazards) {
+      if (!hz.active) continue;
       const dx = car.x - hz.x;
       const dy = car.y - hz.y;
       const minDist = hz.radius + 12;
@@ -1485,6 +1719,17 @@
         audio.lap();
         spawnBurst(car.x, car.y, '#fbbf24', 18, 175);
         spawnPopup(car.x, car.y - 24, `LAP ${state.lap}/${level.targetLaps}`, '#fde68a');
+
+        // Unlock later hazards after Lap 1 / completing the Tutorial Challenge
+        if (state.tutorial.active) {
+          state.tutorial.active = false;
+          state.tutorial.completed = true;
+          state.score += 300;
+          spawnPopup(car.x, car.y - 44, 'ROUTING MASTERED +300', '#4ade80');
+        }
+        if (state.lap >= 2 && !state.laterHazardsActive) {
+          activateLaterHazards('LAP 2 • LATER HAZARDS ACTIVE!');
+        }
       }
     }
 
@@ -1521,6 +1766,16 @@
     ui.speedText.textContent = `${Math.round(state.car.speed * 0.42)} km/h`;
 
     if (state.mode === 'playing') {
+      // Compact Tutorial Challenge strip
+      const showTut = state.tutorial.active;
+      ui.tutorialBar.classList.toggle('hidden', !showTut);
+      if (showTut) {
+        ui.tutStep1.className = 'tut-step ' + (state.tutorial.enteredSideRoute ? 'done' : 'active');
+        ui.tutStep2.className = 'tut-step ' + (state.tutorial.collectedFuel ? 'done' : state.tutorial.enteredSideRoute ? 'active' : '');
+        ui.tutStep3.className = 'tut-step ' + (state.tutorial.collectedFuel ? 'active' : '');
+        ui.tutHint.textContent = state.laterHazardsActive ? 'Hazards live' : 'Later hazards INACTIVE';
+      }
+
       if (state.fuel < 25) {
         ui.routeAlert.classList.remove('hidden');
         ui.routeAlert.classList.add('danger');
@@ -1539,20 +1794,73 @@
   }
 
   // --------------------------------------------------------------------------
-  // Rendering
+  // Rendering — Separated Layers (Background / Surface FX / Usable Objects / Foreground)
   // --------------------------------------------------------------------------
+  function drawOilPatches() {
+    for (const oil of state.oilPatches) {
+      ctx.save();
+      ctx.translate(oil.x, oil.y);
+      ctx.rotate(oil.angle);
+      const shimmer = 0.32 + 0.14 * Math.sin(state.worldTime * 3.1 + oil.x * 0.05);
+      const og = ctx.createRadialGradient(0, 0, 2, 0, 0, oil.rx);
+      og.addColorStop(0, '#090b10');
+      og.addColorStop(0.65, '#16202e');
+      og.addColorStop(1, `rgba(56, 189, 248, ${shimmer.toFixed(2)})`);
+      ctx.fillStyle = og;
+      ctx.beginPath();
+      ctx.ellipse(0, 0, oil.rx, oil.ry, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.strokeStyle = 'rgba(125, 211, 252, 0.42)';
+      ctx.lineWidth = 1.4;
+      ctx.stroke();
+      ctx.restore();
+    }
+  }
+
+  function drawForkBeacons() {
+    for (let i = 0; i < state.level.sideRoutes.length; i++) {
+      const sr = state.level.sideRoutes[i];
+      const p0 = sr.points[0];
+      const p1 = sr.points[1];
+      const ang = Math.atan2(p1[1] - p0[1], p1[0] - p0[0]);
+      const isTutTarget = state.tutorial.active && !state.tutorial.enteredSideRoute && i === 0;
+      const pulse = 0.5 + 0.5 * Math.sin(state.worldTime * (isTutTarget ? 8 : 4) + i);
+
+      ctx.save();
+      ctx.translate(p0[0], p0[1]);
+      ctx.rotate(ang);
+      ctx.strokeStyle = isTutTarget
+        ? `rgba(74, 222, 128, ${0.45 + pulse * 0.55})`
+        : `rgba(253, 224, 71, ${0.22 + pulse * 0.35})`;
+      ctx.lineWidth = isTutTarget ? 3 : 2;
+      ctx.beginPath();
+      ctx.moveTo(4, -7); ctx.lineTo(12, 0); ctx.lineTo(4, 7);
+      if (isTutTarget) {
+        ctx.moveTo(14, -7); ctx.lineTo(22, 0); ctx.lineTo(14, 7);
+      }
+      ctx.stroke();
+      ctx.restore();
+    }
+  }
+
   function drawFuelCan(can) {
     const pulse = 0.88 + 0.16 * Math.sin(state.worldTime * 5.2 + can.x * 0.03);
     ctx.save();
     ctx.translate(can.x, can.y);
 
     if (!can.active) {
-      // Ghost outline while respawning
-      ctx.strokeStyle = 'rgba(74, 222, 128, 0.35)';
+      // Respawn progress ring while regenerating
+      const frac = clamp(1 - can.respawnTimer / (can.respawnDuration || 8.5), 0, 1);
+      ctx.strokeStyle = 'rgba(74, 222, 128, 0.28)';
       ctx.lineWidth = 2;
-      ctx.setLineDash([4, 4]);
       ctx.beginPath();
       ctx.arc(0, 0, 12, 0, Math.PI * 2);
+      ctx.stroke();
+
+      ctx.strokeStyle = '#4ade80';
+      ctx.lineWidth = 2.5;
+      ctx.beginPath();
+      ctx.arc(0, 0, 12, -Math.PI / 2, -Math.PI / 2 + frac * Math.PI * 2);
       ctx.stroke();
       ctx.restore();
       return;
@@ -1595,8 +1903,8 @@
   function drawHazard(hz) {
     ctx.save();
 
-    // Sweeper rail track line
-    ctx.strokeStyle = 'rgba(255, 255, 255, 0.25)';
+    // Sweeper rail track line (dimmed & dashed when later hazard is INACTIVE)
+    ctx.strokeStyle = hz.active ? 'rgba(255, 255, 255, 0.28)' : 'rgba(148, 163, 184, 0.2)';
     ctx.lineWidth = 3;
     ctx.setLineDash([5, 5]);
     ctx.beginPath();
@@ -1606,18 +1914,37 @@
     ctx.setLineDash([]);
 
     // Anchor posts
-    ctx.fillStyle = '#475569';
+    ctx.fillStyle = hz.active ? '#64748b' : '#334155';
     ctx.beginPath();
     ctx.arc(hz.ax, hz.ay, 4, 0, Math.PI * 2);
     ctx.arc(hz.bx, hz.by, 4, 0, Math.PI * 2);
     ctx.fill();
 
-    // Moving hazard drum/bumper
+    // Hazard drum/bumper
     ctx.translate(hz.x, hz.y);
     ctx.fillStyle = 'rgba(0, 0, 0, 0.35)';
     ctx.beginPath();
-    ctx.arc(3, 4, hz.radius, 0, Math.PI * 2);
+    ctx.arc(2.5, 3.5, hz.radius, 0, Math.PI * 2);
     ctx.fill();
+
+    if (!hz.active) {
+      // Clearly parked / STANDBY visual for inactive later hazards
+      ctx.fillStyle = '#475569';
+      ctx.strokeStyle = '#94a3b8';
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.arc(0, 0, hz.radius, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+
+      ctx.fillStyle = '#cbd5e1';
+      ctx.font = '800 7px Consolas, monospace';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText('OFF', 0, 0.5);
+      ctx.restore();
+      return;
+    }
 
     ctx.fillStyle = '#fb7185';
     ctx.strokeStyle = '#111827';
@@ -1629,12 +1956,12 @@
 
     // Hazard X stripes
     ctx.strokeStyle = '#fef08a';
-    ctx.lineWidth = 3;
+    ctx.lineWidth = 2.8;
     ctx.beginPath();
-    ctx.moveTo(-6, -6);
-    ctx.lineTo(6, 6);
-    ctx.moveTo(6, -6);
-    ctx.lineTo(-6, 6);
+    ctx.moveTo(-5.5, -5.5);
+    ctx.lineTo(5.5, 5.5);
+    ctx.moveTo(5.5, -5.5);
+    ctx.lineTo(-5.5, 5.5);
     ctx.stroke();
 
     ctx.restore();
@@ -1738,6 +2065,42 @@
     ctx.restore();
   }
 
+  function drawForegroundLayer() {
+    // Overhead Start/Finish Steel Gantry Truss (gives 2.5D depth over car)
+    const fl = state.level.finishLine;
+    const gx = fl.x;
+    const topY = fl.y - fl.halfLen - 8;
+    const botY = fl.y + fl.halfLen + 8;
+
+    ctx.save();
+    // Cast shadow slightly right
+    ctx.fillStyle = 'rgba(0, 0, 0, 0.24)';
+    ctx.fillRect(gx + 5, topY + 3, 12, botY - topY);
+
+    // Pillars
+    ctx.fillStyle = '#1e293b';
+    ctx.strokeStyle = '#f59e0b';
+    ctx.lineWidth = 1.5;
+    ctx.fillRect(gx - 6, topY - 4, 12, 10);
+    ctx.strokeRect(gx - 6, topY - 4, 12, 10);
+    ctx.fillRect(gx - 6, botY - 6, 12, 10);
+    ctx.strokeRect(gx - 6, botY - 6, 12, 10);
+
+    // Semi-translucent truss beam spanning the highway
+    ctx.fillStyle = state.level.nightMode ? 'rgba(30, 41, 59, 0.72)' : 'rgba(51, 65, 85, 0.65)';
+    ctx.fillRect(gx - 5, topY + 4, 10, botY - topY - 8);
+    ctx.strokeStyle = state.level.nightMode ? 'rgba(56, 189, 248, 0.65)' : 'rgba(251, 191, 36, 0.7)';
+    ctx.lineWidth = 1.2;
+    ctx.beginPath();
+    for (let y = topY + 6; y < botY - 12; y += 14) {
+      ctx.moveTo(gx - 5, y);
+      ctx.lineTo(gx + 5, y + 7);
+      ctx.lineTo(gx - 5, y + 14);
+    }
+    ctx.stroke();
+    ctx.restore();
+  }
+
   function render() {
     ctx.save();
 
@@ -1748,23 +2111,24 @@
       ctx.translate(sx, sy);
     }
 
-    // 1. Static terrain & track layer
+    // LAYER 1: Static Background Scene (non-interactive diorama & road geometry)
     ctx.drawImage(bgCanvas, 0, 0);
 
-    // 2. Persistent tire skid marks
+    // LAYER 2: Persistent Surface FX (tire skids & drift marks)
     ctx.drawImage(skidCanvas, 0, 0);
 
-    // 3. Fuel cans inside side routes
+    // LAYER 3: Usable / Interactive Objects (oil slicks, beacons, fuel cans, hazards, car)
+    drawOilPatches();
+    drawForkBeacons();
+
     for (const can of state.fuelCans) {
       drawFuelCan(can);
     }
 
-    // 4. Moving hazards
     for (const hz of state.hazards) {
       drawHazard(hz);
     }
 
-    // 5. Particles
     for (const p of state.particles) {
       ctx.globalAlpha = clamp(p.life / p.maxLife, 0, 1);
       ctx.fillStyle = p.color;
@@ -1774,11 +2138,11 @@
     }
     ctx.globalAlpha = 1;
 
-    // 6. Low-fuel arrow pointing toward nearest fuel can
     drawLowFuelGuide();
-
-    // 7. Player race car
     drawCar();
+
+    // LAYER 4: Foreground Gantry Overpass
+    drawForegroundLayer();
 
     // 8. Floating popups (+FUEL / LAP / HIT)
     ctx.save();
@@ -1923,8 +2287,9 @@
   ui.pauseMenuBtn.addEventListener('click', returnToMenu);
   ui.resultMenuBtn.addEventListener('click', returnToMenu);
   ui.muteBtn.addEventListener('click', toggleMute);
+  ui.tutSkipBtn.addEventListener('click', skipTutorial);
 
-  // Boot Phase 02 layout into live menu preview
+  // Boot Phase 03 scene art into live menu preview
   loadLevel(0);
   showOverlay(ui.startOverlay);
   requestAnimationFrame(tick);
