@@ -3,7 +3,7 @@
  *  FUEL RUSH
  *  Project Code : G0555
  *  Theme        : Fuel Routing (optional dangerous side routes for fuel)
- *  Phase        : Phase 17 of 20 — Sound Cues (Web Audio, User Unlock, Mute & Visual Equivalents)
+ *  Phase        : Phase 18 of 20 — Level Flow (Start → L1 → Next → L2 → Win/Loss → Play Again)
  * ============================================================================
  *
  *  20-PHASE ROADMAP (G0555 / fuel routing):
@@ -24,7 +24,8 @@
  *   15 [DONE] Level 2 goal: mandatory victory conditions, near-win exact reason, single-result lock & retry test
  *   16 [DONE] Motion feedback: success outline, invalid-action cue, aligned bounds & reduced-motion support
  *   17 [DONE] Sound cues: distinguishable Web Audio cues, user-gesture unlock, mute & visual equivalents
- *   18 [NEXT] Camera micro-shake, hit-stop & particle bursts
+ *   18 [DONE] Level flow: full Start -> L1 -> Next -> L2 -> Win/Loss -> Retry/Play Again + single-loop lock
+ *   19 [NEXT] HUD responsiveness & accessibility polish
  *   19 [ ]    HUD responsiveness & accessibility polish
  *   20 [ ]    Final balancing, QA pass & release prep
  * ============================================================================
@@ -103,6 +104,7 @@
     pauseMenuBtn: document.getElementById('pauseMenuBtn'),
     retryBtn: document.getElementById('retryBtn'),
     nextLevelBtn: document.getElementById('nextLevelBtn'),
+    playAgainBtn: document.getElementById('playAgainBtn'),
     resultMenuBtn: document.getElementById('resultMenuBtn'),
     resultEyebrow: document.getElementById('resultEyebrow'),
     resultTitle: document.getElementById('resultTitle'),
@@ -2610,6 +2612,34 @@
     };
   }
 
+  // PHASE 18: Play Again restores Level 1 + structured Tutorial Challenge cleanly
+  function playAgainFromTutorial() {
+    clearHeldInputs();
+    state.particles = [];
+    state.popups = [];
+    state.pointerRipples = [];
+    state.feedbackCues = [];
+    state.selectedObjectId = null;
+    state.selectedRouteId = null;
+    state.hudFrozen = false;
+    state.hudSnapshot = null;
+    state.resultOutcome = null;
+    state.resultReason = '';
+    state.resultLocked = false;
+    state.resultCount = 0;
+    startRace(0); // restores Level 1 with tutorial.active = true and all hazards parked OFF
+    return {
+      ok: true,
+      levelIndex: state.levelIndex,
+      levelCode: state.level.code,
+      tutorialActive: state.tutorial.active,
+      tutorialCompleted: state.tutorial.completed,
+      laterHazardsActive: state.laterHazardsActive,
+      hudFrozen: state.hudFrozen,
+      mode: state.mode,
+    };
+  }
+
   function setPaused(paused) {
     if (paused && state.mode === 'playing') {
       state.mode = 'paused';
@@ -2769,6 +2799,11 @@
 
       const hasNext = state.levelIndex < LEVELS.length - 1;
       ui.nextLevelBtn.classList.toggle('hidden', !hasNext);
+      if (ui.playAgainBtn) ui.playAgainBtn.classList.toggle('hidden', hasNext);
+      if (ui.retryBtn) {
+        ui.retryBtn.className = hasNext ? 'secondary-btn' : 'secondary-btn';
+        ui.retryBtn.textContent = 'RETRY STAGE (R)';
+      }
     } else {
       const reason =
         customReason ||
@@ -2786,6 +2821,11 @@
         ui.resultReason.classList.add('fail');
       }
       ui.nextLevelBtn.classList.add('hidden');
+      if (ui.playAgainBtn) ui.playAgainBtn.classList.toggle('hidden', state.levelIndex === 0);
+      if (ui.retryBtn) {
+        ui.retryBtn.className = 'primary-btn';
+        ui.retryBtn.textContent = 'RETRY STAGE (R)';
+      }
       audio.outOfFuel();
     }
 
@@ -4142,9 +4182,14 @@
   }
 
   // --------------------------------------------------------------------------
-  // Main Loop
+  // Main Loop — STRICT SINGLE-LOOP GUARD (transitions never add another loop)
   // --------------------------------------------------------------------------
+  let rafStarted = false;
+  let activeLoopCount = 0;
+  let frameCount = 0;
+
   function tick(now) {
+    frameCount += 1;
     if (!state.lastFrameTime) state.lastFrameTime = now;
     const dt = Math.min(MAX_DT, (now - state.lastFrameTime) / 1000);
     state.lastFrameTime = now;
@@ -4168,6 +4213,33 @@
     render();
     requestAnimationFrame(tick);
   }
+
+  function bootMainLoop() {
+    if (rafStarted) return false;
+    rafStarted = true;
+    activeLoopCount += 1;
+    requestAnimationFrame(tick);
+    return true;
+  }
+
+  window.__FUEL_RUSH_FLOW__ = {
+    startLevel1: () => startRace(0),
+    goToNextLevel,
+    retryCurrentStage: cleanResetAndRestart,
+    playAgainFromTutorial,
+    bootMainLoop,
+    getLoopStats: () => ({ rafStarted, activeLoopCount, frameCount }),
+    getFlowState: () => ({
+      mode: state.mode,
+      levelIndex: state.levelIndex,
+      levelCode: state.level.code,
+      tutorial: { ...state.tutorial },
+      laterHazardsActive: state.laterHazardsActive,
+      resultOutcome: state.resultOutcome,
+      resultLocked: state.resultLocked,
+      hudFrozen: state.hudFrozen,
+    }),
+  };
 
   // --------------------------------------------------------------------------
   // Wire UI & Pointer Mapping Events
@@ -4221,6 +4293,7 @@
   ui.pauseRestartBtn.addEventListener('click', () => cleanResetAndRestart('pause_restart'));
   ui.retryBtn.addEventListener('click', () => cleanResetAndRestart('result_retry'));
   ui.nextLevelBtn.addEventListener('click', goToNextLevel);
+  if (ui.playAgainBtn) ui.playAgainBtn.addEventListener('click', playAgainFromTutorial);
   ui.pauseMenuBtn.addEventListener('click', returnToMenu);
   ui.resultMenuBtn.addEventListener('click', returnToMenu);
   ui.muteBtn.addEventListener('click', toggleMute);
@@ -4241,8 +4314,8 @@
     });
   });
 
-  // Boot Phase 17 (Web Audio cues, user-gesture unlock, mute & visual equivalents) into live menu preview
+  // Boot Phase 18 (complete level flow & single-loop guarantee) into live menu preview
   loadLevel(0);
   showOverlay(ui.startOverlay);
-  requestAnimationFrame(tick);
+  bootMainLoop();
 })();
