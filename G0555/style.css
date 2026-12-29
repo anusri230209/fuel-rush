@@ -1,6 +1,6 @@
 /*
- * FUEL RUSH — G0555 / Fuel Routing / Step 16 of 20
- * Phase 16: Success outline, invalid-action cue & prefers-reduced-motion support
+ * FUEL RUSH — G0555 / Fuel Routing / Step 17 of 20
+ * Phase 17: Visual sound-cue equivalent badge & mute state polish
  */
 
 :root {
@@ -241,6 +241,43 @@ body {
 .hud-actions {
   gap: 6px;
   flex-shrink: 0;
+}
+
+.sfx-cue-badge {
+  padding: 3px 8px;
+  border-radius: 999px;
+  font-family: var(--font-mono);
+  font-size: 0.62rem;
+  font-weight: 800;
+  letter-spacing: 0.05em;
+  border: 1px solid rgba(255, 255, 255, 0.2);
+  background: rgba(30, 41, 59, 0.85);
+  color: #e2e8f0;
+  white-space: nowrap;
+}
+
+.sfx-cue-badge.cue-valid {
+  border-color: rgba(74, 222, 128, 0.65);
+  background: rgba(20, 83, 45, 0.72);
+  color: #bbf7d0;
+}
+
+.sfx-cue-badge.cue-warn {
+  border-color: rgba(251, 113, 133, 0.75);
+  background: rgba(88, 18, 28, 0.85);
+  color: #fecdd3;
+}
+
+.sfx-cue-badge.cue-done {
+  border-color: rgba(251, 191, 36, 0.75);
+  background: rgba(69, 26, 3, 0.85);
+  color: #fef08a;
+}
+
+.icon-btn[aria-pressed="true"] {
+  border-color: rgba(251, 113, 133, 0.65);
+  background: rgba(127, 29, 29, 0.4);
+  color: #fecdd3;
 }
 
 .icon-btn {

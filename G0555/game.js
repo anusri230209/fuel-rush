@@ -3,7 +3,7 @@
  *  FUEL RUSH
  *  Project Code : G0555
  *  Theme        : Fuel Routing (optional dangerous side routes for fuel)
- *  Phase        : Phase 16 of 20 — Motion Feedback (Success Outline, Invalid Cue & Reduced Motion)
+ *  Phase        : Phase 17 of 20 — Sound Cues (Web Audio, User Unlock, Mute & Visual Equivalents)
  * ============================================================================
  *
  *  20-PHASE ROADMAP (G0555 / fuel routing):
@@ -23,8 +23,8 @@
  *   14 [DONE] Difficulty tuning: clean vs delayed run tuning in L2 limits; repeatable win route; L1 unchanged
  *   15 [DONE] Level 2 goal: mandatory victory conditions, near-win exact reason, single-result lock & retry test
  *   16 [DONE] Motion feedback: success outline, invalid-action cue, aligned bounds & reduced-motion support
- *   17 [NEXT] LocalStorage best time & high score persistence
- *   18 [ ]    Camera micro-shake, hit-stop & particle bursts
+ *   17 [DONE] Sound cues: distinguishable Web Audio cues, user-gesture unlock, mute & visual equivalents
+ *   18 [NEXT] Camera micro-shake, hit-stop & particle bursts
  *   19 [ ]    HUD responsiveness & accessibility polish
  *   20 [ ]    Final balancing, QA pass & release prep
  * ============================================================================
@@ -71,6 +71,7 @@
     timeText: document.getElementById('timeText'),
     scoreText: document.getElementById('scoreText'),
     speedText: document.getElementById('speedText'),
+    sfxCueBadge: document.getElementById('sfxCueBadge'),
     muteBtn: document.getElementById('muteBtn'),
     pauseBtn: document.getElementById('pauseBtn'),
     restartBtn: document.getElementById('restartBtn'),
@@ -399,16 +400,50 @@
   }
 
   // --------------------------------------------------------------------------
-  // Audio Engine (Lightweight Vanilla Web Audio API)
+  // PHASE 17: Web Audio Cue Engine (User-Gesture Unlock, Mute & Visual Equivalents)
   // --------------------------------------------------------------------------
+  const SOUND_SIGNATURES = Object.freeze({
+    fuelPickup:    { category: 'valid',      label: '+FUEL',    cssClass: 'cue-valid', wave: 'triangle', freqA: 520, freqB: 1180, dur: 0.22 },
+    actionPulse:   { category: 'valid',      label: 'PULSE',    cssClass: 'cue-valid', wave: 'triangle', freqA: 260, freqB: 540,  dur: 0.14 },
+    actionScan:    { category: 'valid',      label: 'SCAN',     cssClass: 'cue-valid', wave: 'sine',     freqA: 620, freqB: 980,  dur: 0.12 },
+    routeSelect:   { category: 'valid',      label: 'BAY SET',  cssClass: 'cue-valid', wave: 'sine',     freqA: 494, freqB: 659,  dur: 0.08 },
+    raceStart:     { category: 'valid',      label: 'GO!',      cssClass: 'cue-valid', wave: 'triangle', freqA: 440, freqB: 660,  dur: 0.14 },
+    invalidAction: { category: 'warning',    label: 'BLOCKED',  cssClass: 'cue-warn',  wave: 'sawtooth', freqA: 180, freqB: 110,  dur: 0.12 },
+    lowFuelTick:   { category: 'warning',    label: 'LOW FUEL', cssClass: 'cue-warn',  wave: 'square',   freqA: 720, freqB: 540,  dur: 0.08 },
+    hazardWarning: { category: 'warning',    label: 'HAZARDS',  cssClass: 'cue-warn',  wave: 'sawtooth', freqA: 330, freqB: 520,  dur: 0.18 },
+    hit:           { category: 'warning',    label: 'HIT',      cssClass: 'cue-warn',  wave: 'sawtooth', freqA: 150, freqB: 42,   dur: 0.18 },
+    lap:           { category: 'completion', label: 'LAP',      cssClass: 'cue-done',  wave: 'triangle', freqA: 440, freqB: 880,  dur: 0.24 },
+    win:           { category: 'completion', label: 'CLEAR!',   cssClass: 'cue-done',  wave: 'triangle', freqA: 523, freqB: 1046, dur: 0.42 },
+    outOfFuel:     { category: 'completion', label: 'EMPTY',    cssClass: 'cue-warn',  wave: 'sawtooth', freqA: 220, freqB: 52,   dur: 0.55 },
+  });
+
+  function showVisualSoundCue(cueName, isMutedNow) {
+    const sig = SOUND_SIGNATURES[cueName];
+    if (!sig || !ui.sfxCueBadge) return;
+    ui.sfxCueBadge.textContent = isMutedNow ? `MUTE • ${sig.label}` : `♪ ${sig.label}`;
+    ui.sfxCueBadge.classList.remove('hidden', 'cue-valid', 'cue-warn', 'cue-done');
+    ui.sfxCueBadge.classList.add(sig.cssClass);
+    state.sfxCueTimer = 1.1;
+  }
+
   const audio = {
     ctx: null,
+    unlocked: false,
     muted: false,
     engineOsc: null,
     engineGain: null,
+    tonePlayCount: 0,
+    history: [],
+
+    unlock() {
+      this.unlocked = true;
+      if (this.muted) return null;
+      return this.ensureContext();
+    },
 
     ensureContext() {
-      if (this.muted) return null;
+      // Strictly wait for user gesture before creating AudioContext
+      if (this.muted || !this.unlocked) return null;
       if (!this.ctx) {
         const AudioCtx = window.AudioContext || window.webkitAudioContext;
         if (!AudioCtx) return null;
@@ -445,7 +480,7 @@
     updateEngine(speedRatio, boosting, active) {
       if (!this.engineOsc || !this.engineGain || !this.ctx) return;
       const now = this.ctx.currentTime;
-      if (!active || this.muted) {
+      if (!active || this.muted || !this.unlocked) {
         this.engineGain.gain.setTargetAtTime(0, now, 0.08);
         return;
       }
@@ -455,9 +490,24 @@
       this.engineGain.gain.setTargetAtTime(targetGain, now, 0.06);
     },
 
+    recordCue(cueName, playedAudio) {
+      const sig = SOUND_SIGNATURES[cueName] || { category: 'valid', label: cueName.toUpperCase() };
+      showVisualSoundCue(cueName, this.muted);
+      this.history.push({
+        cue: cueName,
+        category: sig.category,
+        label: sig.label,
+        playedAudio,
+        muted: this.muted,
+        unlocked: this.unlocked,
+      });
+      if (this.history.length > 50) this.history.shift();
+    },
+
     playTone(freqStart, freqEnd, duration, type = 'triangle', volume = 0.08) {
+      if (this.muted || !this.unlocked) return false;
       const c = this.ensureContext();
-      if (!c) return;
+      if (!c) return false;
       const now = c.currentTime;
       const osc = c.createOscillator();
       const gain = c.createGain();
@@ -470,34 +520,76 @@
       gain.connect(c.destination);
       osc.start(now);
       osc.stop(now + duration + 0.02);
+      this.tonePlayCount += 1;
+      return true;
     },
 
     fuelPickup() {
-      this.playTone(520, 880, 0.14, 'triangle', 0.1);
-      setTimeout(() => this.playTone(780, 1180, 0.16, 'sine', 0.08), 55);
+      const p = this.playTone(520, 880, 0.14, 'triangle', 0.1);
+      if (p) setTimeout(() => this.playTone(780, 1180, 0.16, 'sine', 0.08), 55);
+      this.recordCue('fuelPickup', p);
+    },
+
+    actionPulse() {
+      const p = this.playTone(260, 540, 0.14, 'triangle', 0.08);
+      this.recordCue('actionPulse', p);
+    },
+
+    actionScan() {
+      const p = this.playTone(620, 980, 0.12, 'sine', 0.06);
+      this.recordCue('actionScan', p);
+    },
+
+    routeSelect() {
+      const p = this.playTone(494, 659, 0.08, 'sine', 0.06);
+      this.recordCue('routeSelect', p);
+    },
+
+    raceStart() {
+      const p = this.playTone(440, 660, 0.14, 'triangle', 0.08);
+      this.recordCue('raceStart', p);
+    },
+
+    invalidAction() {
+      const p = this.playTone(180, 110, 0.12, 'sawtooth', 0.055);
+      this.recordCue('invalidAction', p);
+    },
+
+    hazardWarning() {
+      const p = this.playTone(330, 520, 0.18, 'sawtooth', 0.06);
+      this.recordCue('hazardWarning', p);
     },
 
     hit() {
-      this.playTone(150, 42, 0.18, 'sawtooth', 0.12);
+      const p = this.playTone(150, 42, 0.18, 'sawtooth', 0.12);
+      this.recordCue('hit', p);
     },
 
     lap() {
-      this.playTone(440, 660, 0.13, 'triangle', 0.09);
-      setTimeout(() => this.playTone(660, 880, 0.22, 'triangle', 0.09), 110);
+      const p = this.playTone(440, 660, 0.13, 'triangle', 0.09);
+      if (p) setTimeout(() => this.playTone(660, 880, 0.22, 'triangle', 0.09), 110);
+      this.recordCue('lap', p);
     },
 
     win() {
+      let played = false;
       [523, 659, 784, 1046].forEach((f, idx) => {
-        setTimeout(() => this.playTone(f, f * 1.03, 0.22, 'triangle', 0.09), idx * 95);
+        if (!this.muted && this.unlocked) {
+          played = true;
+          setTimeout(() => this.playTone(f, f * 1.03, 0.22, 'triangle', 0.09), idx * 95);
+        }
       });
+      this.recordCue('win', played);
     },
 
     outOfFuel() {
-      this.playTone(220, 52, 0.55, 'sawtooth', 0.1);
+      const p = this.playTone(220, 52, 0.55, 'sawtooth', 0.1);
+      this.recordCue('outOfFuel', p);
     },
 
     lowFuelTick() {
-      this.playTone(680, 520, 0.08, 'square', 0.032);
+      const p = this.playTone(720, 540, 0.08, 'square', 0.032);
+      this.recordCue('lowFuelTick', p);
     },
   };
 
@@ -1099,7 +1191,7 @@
         label: errLabel,
         duration: 0.55,
       });
-      audio.playTone(180, 110, 0.12, 'sawtooth', 0.05);
+      audio.invalidAction();
       return state.controls.lastDebit;
     }
 
@@ -1131,7 +1223,7 @@
         label: `-${effectiveCost}u`,
         duration: 0.45,
       });
-      audio.playTone(260, 540, 0.14, 'triangle', 0.08);
+      audio.actionPulse();
     } else if (tx.actionId === 'fuel_scan') {
       // Prefer active fuel cans inside the currently selected side-route bay; fall back to globally nearest
       const activePool = state.fuelCans.filter((c) => c.active);
@@ -1173,7 +1265,7 @@
       } else {
         spawnPopup(state.car.x, state.car.y - 22, 'NO ACTIVE FUEL', '#cbd5e1');
       }
-      audio.playTone(620, 920, 0.12, 'sine', 0.06);
+      audio.actionScan();
     }
 
     const after = Math.floor(state.fuel);
@@ -1228,7 +1320,7 @@
         label: errLabel,
         duration: 0.55,
       });
-      audio.playTone(180, 110, 0.12, 'sawtooth', 0.05);
+      audio.invalidAction();
       updateHUD();
       return {
         ok: false,
@@ -1340,6 +1432,7 @@
     }
 
     if (e.repeat) return;
+    audio.unlock();
     keys[code] = true;
     syncHeldActionsFromKeys();
 
@@ -1474,6 +1567,7 @@
     carPulseTimer: 0,
     hudCueKind: null,
     hudCueTimer: 0,
+    sfxCueTimer: 0,
   };
 
   // --------------------------------------------------------------------------
@@ -2199,6 +2293,21 @@
       return tryCollectFuelCan({ x: can.x, y: can.y, angle: 0 }, can);
     },
   };
+  window.__FUEL_RUSH_AUDIO__ = {
+    SOUND_SIGNATURES,
+    isUnlocked: () => audio.unlocked,
+    isMuted: () => audio.muted,
+    setMuted: (val) => {
+      if (audio.muted !== !!val) toggleMute();
+      return audio.muted;
+    },
+    getTonePlayCount: () => audio.tonePlayCount,
+    getHistory: () => audio.history.slice(),
+    clearHistory: () => { audio.history = []; audio.tonePlayCount = 0; },
+    playCue: (name) => {
+      if (typeof audio[name] === 'function') audio[name]();
+    },
+  };
 
   // --------------------------------------------------------------------------
   // Reset / Initialize Level Entities
@@ -2449,9 +2558,9 @@
     ui.pauseBtn.disabled = false;
     ui.restartBtn.disabled = false;
     ui.barRetryBtn.disabled = false;
-    audio.ensureContext();
+    audio.unlock();
     audio.startEngine();
-    audio.playTone(440, 660, 0.14, 'triangle', 0.08);
+    audio.raceStart();
     spawnPopup(state.car.x, state.car.y - 26, 'GO!', '#fde68a');
   }
 
@@ -2552,7 +2661,7 @@
       }
     }
     if (woken > 0) {
-      audio.playTone(330, 520, 0.18, 'sawtooth', 0.06);
+      audio.hazardWarning();
       spawnPopup(LOGICAL_WIDTH / 2, 120, reasonText, '#fb7185');
     }
   }
@@ -2698,8 +2807,17 @@
   function toggleMute() {
     audio.muted = !audio.muted;
     ui.muteBtn.textContent = audio.muted ? 'SFX OFF' : 'SFX ON';
+    if (typeof ui.muteBtn.setAttribute === 'function') {
+      ui.muteBtn.setAttribute('aria-pressed', String(audio.muted));
+    }
     if (audio.muted) {
       audio.updateEngine(0, false, false);
+      if (ui.sfxCueBadge) {
+        ui.sfxCueBadge.textContent = 'MUTE • VISUAL ON';
+        ui.sfxCueBadge.classList.remove('hidden', 'cue-valid', 'cue-done');
+        ui.sfxCueBadge.classList.add('cue-warn');
+        state.sfxCueTimer = 1.4;
+      }
     }
   }
 
@@ -2857,7 +2975,7 @@
       state.tutorial.enteredSideRoute = true;
       state.score += 100;
       spawnPopup(car.x, car.y - 22, 'STEP 1 DONE +100', '#4ade80');
-      audio.playTone(494, 659, 0.12, 'triangle', 0.08);
+      audio.routeSelect();
     }
 
     // Oil slick check (uses separated interactive state.oilPatches layer + shape hit test)
@@ -3173,6 +3291,12 @@
         state.hudCueKind = null;
         if (ui.fuelTrack) ui.fuelTrack.classList.remove('cue-success', 'cue-invalid');
         if (ui.unitsCostReadout) ui.unitsCostReadout.classList.remove('cue-success', 'cue-invalid');
+      }
+    }
+    if (state.sfxCueTimer > 0) {
+      state.sfxCueTimer -= dt;
+      if (state.sfxCueTimer <= 0 && ui.sfxCueBadge) {
+        ui.sfxCueBadge.classList.add('hidden');
       }
     }
   }
@@ -4057,6 +4181,7 @@
   });
 
   canvas.addEventListener('pointerdown', (e) => {
+    audio.unlock();
     const pt = clientToCanvas(e.clientX, e.clientY);
     state.pointer.x = pt.x;
     state.pointer.y = pt.y;
@@ -4116,7 +4241,7 @@
     });
   });
 
-  // Boot Phase 16 (motion feedback, aligned success/invalid cues & reduced motion) into live menu preview
+  // Boot Phase 17 (Web Audio cues, user-gesture unlock, mute & visual equivalents) into live menu preview
   loadLevel(0);
   showOverlay(ui.startOverlay);
   requestAnimationFrame(tick);
