@@ -3,7 +3,7 @@
  *  FUEL RUSH
  *  Project Code : G0555
  *  Theme        : Fuel Routing (optional dangerous side routes for fuel)
- *  Phase        : Phase 11 of 20 — Level 2 Layout (Separate Config & Competing Hazards)
+ *  Phase        : Phase 12 of 20 — Advanced Rules (Separate Level 2 Constraints)
  * ============================================================================
  *
  *  20-PHASE ROADMAP (G0555 / fuel routing):
@@ -18,7 +18,8 @@
  *   09 [DONE] Results & retry: winnable L1 check, explicit result reason, voluntary retry & clean R reset
  *   10 [DONE] Level 1 test: fresh-load playthrough, first-hint/incorrect-action checks, scan-bay fix & README.md
  *   11 [DONE] Level 2 layout: separate config, NEXT button, competing arena hazard pattern & transient clear
- *   12 [NEXT] Headlight cones & twilight contrast pass
+ *   12 [DONE] Advanced rules: separate Level 2 constraints (reserve floor, +4u threat surcharge, camp surge drain)
+ *   13 [NEXT] Risk-reward scoring combos & side-route bonuses
  *   05 [ ]    Fuel consumption model (throttle / idle / boost)
  *   06 [ ]    Fuel can spawn pacing & respawn feedback
  *   07 [ ]    Oil slick traction loss & skid particle polish
@@ -869,20 +870,63 @@
   }
 
   // --------------------------------------------------------------------------
-  // PHASE 06: Balance Preview & Strict Single-Debit Transaction Rule
+  // PHASE 12: Separate Level 2 Advanced Constraints (Level 1 stays untouched!)
+  // --------------------------------------------------------------------------
+  const LEVEL_2_CONSTRAINTS = Object.freeze({
+    id: 'L2_COMPETING_PRESSURE',
+    appliesToLevelId: 1,
+    reserveFloor: 20,                // Paid actions cannot spend tank below 20u reserve
+    threatRadius: 135,               // Proximity to active competing arena drone triggering surcharge
+    competingActionSurcharge: 4,     // +4u fuel surcharge when competing drone is close
+    maxConsecutiveMainSeconds: 5.0,  // Camping main highway past 5s triggers extra pressure drain
+    campSurgeExtraDrain: 1.8,        // +1.8u/s extra drain while main-highway camping surge is active
+    sideRouteBonusMultiplier: 1.5,   // 1.5x side-route score multiplier to reward adapting
+  });
+
+  function getActiveConstraint() {
+    return state.levelIndex === LEVEL_2_CONSTRAINTS.appliesToLevelId ? LEVEL_2_CONSTRAINTS : null;
+  }
+
+  function isCompetingThreatNear() {
+    const c = getActiveConstraint();
+    if (!c) return false;
+    for (const hz of state.hazards) {
+      if (!hz.active || hz.pattern !== 'cross-lane') continue;
+      if (Math.hypot(state.car.x - hz.x, state.car.y - hz.y) <= c.threatRadius) {
+        return true;
+      }
+    }
+    return false;
+  }
+
+  // --------------------------------------------------------------------------
+  // PHASE 06 + 12: Balance Preview & Strict Single-Debit Transaction Rule
   // --------------------------------------------------------------------------
   function computeBalancePreview(actionId = state.controls.selectedAction) {
     const def = ACTIONS[actionId] || ACTIONS.turbo_pulse;
+    const c = getActiveConstraint();
     const available = Math.floor(state.fuel);
-    const cost = def.cost;
+    const baseCost = def.cost;
+    const threatNear = c ? isCompetingThreatNear() : false;
+    const surcharge = c && threatNear && baseCost > 0 ? c.competingActionSurcharge : 0;
+    const cost = baseCost + surcharge;
+    const reserveFloor = c ? c.reserveFloor : 0;
     const remaining = available - cost;
+    const legal = baseCost === 0 ? true : remaining >= reserveFloor;
+    const blockReason = legal ? null : remaining < 0 ? 'insufficient_fuel' : 'reserve_floor';
+
     return {
       actionId,
       label: def.label,
       available,
+      baseCost,
+      surcharge,
       cost,
+      reserveFloor,
+      threatNear,
       remaining,
-      legal: remaining >= 0,
+      legal,
+      blockReason,
     };
   }
 
@@ -902,31 +946,39 @@
       return { ok: false, reason: 'unknown_action', txId: tx.txId };
     }
 
-    const before = Math.floor(state.fuel);
-    const remaining = before - def.cost;
+    const preview = computeBalancePreview(tx.actionId);
+    const before = preview.available;
+    const effectiveCost = preview.cost;
+    const remaining = preview.remaining;
     tx.debited = true;
     state.controls.pendingAction = null;
 
-    if (remaining < 0) {
+    if (!preview.legal) {
       state.controls.lastDebit = {
         txId: tx.txId,
         actionId: tx.actionId,
-        cost: def.cost,
+        cost: effectiveCost,
+        surcharge: preview.surcharge,
+        reserveFloor: preview.reserveFloor,
         before,
         after: before,
         remaining,
         source: tx.source,
+        reason: preview.blockReason,
         legal: false,
       };
       state.controls.lastActionDelta = 0;
       state.controls.lastActionSpeedDelta = 0;
-      spawnPopup(state.car.x, state.car.y - 22, `NEED ${def.cost}u FUEL`, '#fb7185');
+      const errLabel = preview.blockReason === 'reserve_floor'
+        ? `RESERVE ${preview.reserveFloor}u FLOOR!`
+        : `NEED ${effectiveCost}u FUEL`;
+      spawnPopup(state.car.x, state.car.y - 22, errLabel, '#fb7185');
       audio.playTone(180, 110, 0.12, 'sawtooth', 0.05);
       return state.controls.lastDebit;
     }
 
-    // Debit ONCE
-    state.fuel = Math.max(0, state.fuel - def.cost);
+    // Debit ONCE (includes any active Level 2 competing-hazard surcharge)
+    state.fuel = Math.max(0, state.fuel - effectiveCost);
     state.controls.lastDebitedTxId = tx.txId;
     state.controls.debitCount += 1;
     let speedDelta = 0;
@@ -940,7 +992,8 @@
       state.car.speed = Math.hypot(state.car.vx, state.car.vy);
       speedDelta = def.impulse;
       spawnBurst(state.car.x - fx * 14, state.car.y - fy * 14, '#fbbf24', 10, 120);
-      spawnPopup(state.car.x, state.car.y - 22, `PULSE -${def.cost}u → ${Math.floor(state.fuel)}u`, '#fde68a');
+      const tag = preview.surcharge > 0 ? ` (+${preview.surcharge}u THREAT)` : '';
+      spawnPopup(state.car.x, state.car.y - 22, `PULSE -${effectiveCost}u${tag} → ${Math.floor(state.fuel)}u`, '#fde68a');
       audio.playTone(260, 540, 0.14, 'triangle', 0.08);
     } else if (tx.actionId === 'fuel_scan') {
       // Prefer active fuel cans inside the currently selected side-route bay; fall back to globally nearest
@@ -968,7 +1021,7 @@
         state.selectedRouteId = nearest.routeId;
         targetId = nearest.id;
         spawnBurst(nearest.x, nearest.y, '#38bdf8', 12, 125);
-        spawnPopup(nearest.x, nearest.y - 18, `SCAN -${def.cost}u → ${Math.floor(state.fuel)}u`, '#7dd3fc');
+        spawnPopup(nearest.x, nearest.y - 18, `SCAN -${effectiveCost}u → ${Math.floor(state.fuel)}u`, '#7dd3fc');
       } else {
         spawnPopup(state.car.x, state.car.y - 22, 'NO ACTIVE FUEL', '#cbd5e1');
       }
@@ -977,13 +1030,15 @@
 
     const after = Math.floor(state.fuel);
     state.controls.availableFuelUnits = after;
-    state.controls.previewRemaining = after - def.cost;
-    state.controls.lastActionDelta = def.cost;
+    state.controls.previewRemaining = after - effectiveCost;
+    state.controls.lastActionDelta = effectiveCost;
     state.controls.lastActionSpeedDelta = speedDelta;
     state.controls.lastDebit = {
       txId: tx.txId,
       actionId: tx.actionId,
-      cost: def.cost,
+      cost: effectiveCost,
+      surcharge: preview.surcharge,
+      reserveFloor: preview.reserveFloor,
       before,
       after,
       remaining: after,
@@ -1003,17 +1058,29 @@
     state.controls.availableFuelUnits = preview.available;
     state.controls.selectedAction = actionId;
     state.controls.selectedActionLabel = def.label;
-    state.controls.selectedActionCost = def.cost;
+    state.controls.selectedActionCost = preview.cost;
     state.controls.previewRemaining = preview.remaining;
     state.controls.lastInputSource = source;
 
     if (!preview.legal) {
       state.controls.lastActionDelta = 0;
       state.controls.lastActionSpeedDelta = 0;
-      spawnPopup(state.car.x, state.car.y - 22, `NEED ${def.cost}u FUEL`, '#fb7185');
+      const errLabel = preview.blockReason === 'reserve_floor'
+        ? `RESERVE ${preview.reserveFloor}u FLOOR!`
+        : `NEED ${preview.cost}u FUEL`;
+      spawnPopup(state.car.x, state.car.y - 22, errLabel, '#fb7185');
       audio.playTone(180, 110, 0.12, 'sawtooth', 0.05);
       updateHUD();
-      return { ok: false, reason: 'insufficient_fuel', actionId, cost: def.cost, available: preview.available, previewRemaining: preview.remaining };
+      return {
+        ok: false,
+        reason: preview.blockReason,
+        actionId,
+        cost: preview.cost,
+        surcharge: preview.surcharge,
+        reserveFloor: preview.reserveFloor,
+        available: preview.available,
+        previewRemaining: preview.remaining,
+      };
     }
 
     let result = { ok: true };
@@ -1168,6 +1235,9 @@
     currentSideRouteName: '',
     onOil: false,
     offRoad: false,
+    consecutiveMainTime: 0,
+    campSurgeActive: false,
+    arenaThreatNear: false,
     checkpointMask: 0,
     shakeTime: 0,
     shakeMag: 0,
@@ -1884,6 +1954,19 @@
       lastResetSource: state.lastResetSource,
     }),
   };
+  window.__FUEL_RUSH_CONSTRAINTS__ = {
+    LEVEL_2_CONSTRAINTS,
+    getActiveConstraint,
+    isCompetingThreatNear,
+    computeBalancePreview,
+    getState: () => ({
+      levelIndex: state.levelIndex,
+      consecutiveMainTime: state.consecutiveMainTime,
+      campSurgeActive: state.campSurgeActive,
+      arenaThreatNear: state.arenaThreatNear,
+      fuel: state.fuel,
+    }),
+  };
 
   // --------------------------------------------------------------------------
   // Reset / Initialize Level Entities
@@ -2061,6 +2144,9 @@
     state.currentSideRouteName = '';
     state.onOil = false;
     state.offRoad = false;
+    state.consecutiveMainTime = 0;
+    state.campSurgeActive = false;
+    state.arenaThreatNear = false;
     state.checkpointMask = 0;
     state.shakeTime = 0;
     state.shakeMag = 0;
@@ -2523,15 +2609,36 @@
       });
     }
 
-    // 5. Fuel consumption (forces strategic side-route detours)
+    // 5. Fuel consumption + PHASE 12 Level 2 competing pressure rules (Level 1 untouched!)
+    const l2c = getActiveConstraint();
+    state.arenaThreatNear = l2c ? isCompetingThreatNear() : false;
+
     let drain = level.fuelDrainIdle;
     if (car.boosting) drain = level.fuelDrainBoost;
     else if (accelInput !== 0 || car.speed > 40) drain = level.fuelDrainBase;
+
+    if (l2c) {
+      if (state.inSideRoute) {
+        state.consecutiveMainTime = 0;
+        state.campSurgeActive = false;
+      } else {
+        state.consecutiveMainTime += dt;
+        state.campSurgeActive = state.consecutiveMainTime >= l2c.maxConsecutiveMainSeconds;
+      }
+      if (state.campSurgeActive) {
+        drain += l2c.campSurgeExtraDrain;
+      }
+    } else {
+      state.consecutiveMainTime = 0;
+      state.campSurgeActive = false;
+    }
+
     state.fuel = Math.max(0, state.fuel - drain * dt);
 
     if (state.inSideRoute) {
       state.sideRouteTime += dt;
-      state.score += Math.round(dt * 30);
+      const mult = l2c ? l2c.sideRouteBonusMultiplier : 1.0;
+      state.score += Math.round(dt * 30 * mult);
     }
 
     // Low fuel audio alert
@@ -2741,12 +2848,15 @@
     }
 
     if (ui.unitsCostReadout) {
+      const surTag = snap.preview.surcharge > 0 ? `+${snap.preview.surcharge}u` : '';
+      const rsvTag = snap.preview.reserveFloor > 0 ? ` RSV${snap.preview.reserveFloor}` : '';
       if (snap.preview.legal) {
         ui.unitsCostReadout.classList.remove('short');
-        ui.unitsCostReadout.textContent = `AVAIL: ${snap.preview.available}u | ${snap.preview.label}: -${snap.preview.cost}u → ${snap.preview.remaining}u`;
+        ui.unitsCostReadout.textContent = `AVAIL: ${snap.preview.available}u | ${snap.preview.label}: -${snap.preview.cost}u${surTag} → ${snap.preview.remaining}u${rsvTag}`;
       } else {
         ui.unitsCostReadout.classList.add('short');
-        ui.unitsCostReadout.textContent = `AVAIL: ${snap.preview.available}u | ${snap.preview.label}: -${snap.preview.cost}u (SHORT)`;
+        const why = snap.preview.blockReason === 'reserve_floor' ? `RSV ${snap.preview.reserveFloor}u` : 'SHORT';
+        ui.unitsCostReadout.textContent = `AVAIL: ${snap.preview.available}u | ${snap.preview.label}: -${snap.preview.cost}u${surTag} (${why})`;
       }
     }
   }
@@ -2808,6 +2918,14 @@
         ui.routeAlert.classList.remove('hidden');
         ui.routeAlert.classList.add('danger');
         ui.routeAlertText.textContent = 'LOW FUEL — TAKE A SIDE ROUTE!';
+      } else if (state.campSurgeActive) {
+        ui.routeAlert.classList.remove('hidden');
+        ui.routeAlert.classList.add('danger');
+        ui.routeAlertText.textContent = `PRESSURE SURGE (+${LEVEL_2_CONSTRAINTS.campSurgeExtraDrain}u/s) — ADAPT TO SIDE ROUTE!`;
+      } else if (state.arenaThreatNear) {
+        ui.routeAlert.classList.remove('hidden');
+        ui.routeAlert.classList.add('danger');
+        ui.routeAlertText.textContent = `THREAT ZONE: +${LEVEL_2_CONSTRAINTS.competingActionSurcharge}u ACTION SURCHARGE`;
       } else if (state.inSideRoute) {
         ui.routeAlert.classList.remove('hidden', 'danger');
         ui.routeAlertText.textContent = `SIDE ROUTE: ${state.currentSideRouteName.toUpperCase()} • +BONUS`;
@@ -3467,7 +3585,7 @@
     });
   });
 
-  // Boot Phase 11 (Level 1 unchanged start + Level 2 competing hazard layout) into live menu preview
+  // Boot Phase 12 (separate Level 2 advanced constraints + untouched Level 1) into live menu preview
   loadLevel(0);
   showOverlay(ui.startOverlay);
   requestAnimationFrame(tick);
