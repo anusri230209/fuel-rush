@@ -3,7 +3,7 @@
  *  FUEL RUSH
  *  Project Code : G0555
  *  Theme        : Fuel Routing (optional dangerous side routes for fuel)
- *  Phase        : Phase 06 of 20 — Core Rules (Preview Balance, Debit-Once & Tutorial Demo)
+ *  Phase        : Phase 07 of 20 — Interaction Tests (Sprite Bounds & Double-Credit Guard)
  * ============================================================================
  *
  *  20-PHASE ROADMAP (G0555 / fuel routing):
@@ -13,7 +13,8 @@
  *   04 [DONE] Interactive objects: position, shape, state (idle/selected/completed), deterministic reset
  *   05 [DONE] Controls: unified keyboard & pointer action mapping, fuel units/cost tracking, blur clear
  *   06 [DONE] Core rules: Level 1 fuel routing in updatePlaying(), preview balance, single-debit guard, tutorial demo
- *   07 [NEXT] Oil slick traction loss & skid particle polish
+ *   07 [DONE] Interaction tests: exact sprite-bound SAT pickup, near-miss, held input & double-credit guard
+ *   08 [NEXT] Moving hazard barriers & telegraphing warnings
  *   05 [ ]    Fuel consumption model (throttle / idle / boost)
  *   06 [ ]    Fuel can spawn pacing & respawn feedback
  *   07 [ ]    Oil slick traction loss & skid particle polish
@@ -141,6 +142,131 @@
 
   // Expose read-only mapper helper for layout / corner verification tests
   window.__FUEL_RUSH_MAP_POINTER__ = clientToCanvas;
+
+  // --------------------------------------------------------------------------
+  // PHASE 07: Exact Sprite Bounds & Double-Credit Guard
+  // Matches drawCar() chassis/tires (-14..+14, -10..+10) & drawFuelCan() (-9..+9, -11..+11)
+  // --------------------------------------------------------------------------
+  const CAR_BOUNDS = Object.freeze({ halfLength: 14, halfWidth: 10 });
+  const FUEL_CAN_BOUNDS = Object.freeze({ halfW: 9, halfH: 11 });
+
+  function getCarCorners(car) {
+    const cos = Math.cos(car.angle || 0);
+    const sin = Math.sin(car.angle || 0);
+    const hl = CAR_BOUNDS.halfLength;
+    const hw = CAR_BOUNDS.halfWidth;
+    const local = [
+      [hl, hw],
+      [hl, -hw],
+      [-hl, -hw],
+      [-hl, hw],
+    ];
+    return local.map(([lx, ly]) => ({
+      x: car.x + lx * cos - ly * sin,
+      y: car.y + lx * sin + ly * cos,
+    }));
+  }
+
+  function getFuelCanCorners(can) {
+    const hw = FUEL_CAN_BOUNDS.halfW;
+    const hh = FUEL_CAN_BOUNDS.halfH;
+    return [
+      { x: can.x - hw, y: can.y - hh },
+      { x: can.x + hw, y: can.y - hh },
+      { x: can.x + hw, y: can.y + hh },
+      { x: can.x - hw, y: can.y + hh },
+    ];
+  }
+
+  function projectOntoAxis(points, ax, ay) {
+    let min = Infinity;
+    let max = -Infinity;
+    for (const p of points) {
+      const v = p.x * ax + p.y * ay;
+      if (v < min) min = v;
+      if (v > max) max = v;
+    }
+    return { min, max };
+  }
+
+  // Exact SAT overlap between rotated car sprite OBB and fuel can sprite AABB
+  function carOverlapsFuelCan(car, can) {
+    const carPts = getCarCorners(car);
+    const canPts = getFuelCanCorners(can);
+    const cos = Math.cos(car.angle || 0);
+    const sin = Math.sin(car.angle || 0);
+    const axes = [
+      [1, 0],
+      [0, 1],
+      [cos, sin],
+      [-sin, cos],
+    ];
+    for (const [ax, ay] of axes) {
+      const p1 = projectOntoAxis(carPts, ax, ay);
+      const p2 = projectOntoAxis(canPts, ax, ay);
+      if (p1.max < p2.min || p2.max < p1.min) return false;
+    }
+    return true;
+  }
+
+  // Exact closest-point test between rotated car sprite OBB and circular hazard sprite
+  function carOverlapsCircle(car, cx, cy, r) {
+    const dx = cx - car.x;
+    const dy = cy - car.y;
+    const cos = Math.cos(-(car.angle || 0));
+    const sin = Math.sin(-(car.angle || 0));
+    const lx = dx * cos - dy * sin;
+    const ly = dx * sin + dy * cos;
+    const clampedX = clamp(lx, -CAR_BOUNDS.halfLength, CAR_BOUNDS.halfLength);
+    const clampedY = clamp(ly, -CAR_BOUNDS.halfWidth, CAR_BOUNDS.halfWidth);
+    const ddx = lx - clampedX;
+    const ddy = ly - clampedY;
+    return ddx * ddx + ddy * ddy <= r * r;
+  }
+
+  function tryCollectFuelCan(car, can) {
+    // STRICT DOUBLE-CREDIT GUARD: each spawn cycle may credit AT MOST ONCE
+    if (can.lastCreditedCycleId === can.cycleId) {
+      return { credited: false, reason: 'already_credited' };
+    }
+    if (!can.active) {
+      return { credited: false, reason: 'inactive' };
+    }
+    if (!carOverlapsFuelCan(car, can)) {
+      return { credited: false, reason: 'near_miss' };
+    }
+
+    can.lastCreditedCycleId = can.cycleId;
+    can.active = false;
+    can.state = 'completed';
+    can.respawnTimer = can.respawnDuration || 8.5;
+
+    const fuelBefore = state.fuel;
+    const scoreBefore = state.score;
+    state.fuel = Math.min(100, state.fuel + can.amount);
+    state.score += can.bonus;
+    state.fuelPickups += 1;
+    state.totalCredits += 1;
+    audio.fuelPickup();
+    spawnBurst(can.x, can.y, '#22c55e', 14, 150);
+    spawnPopup(can.x, can.y - 16, `+${can.amount} FUEL`, '#4ade80');
+
+    // Advance Tutorial Challenge Step 2 when grabbing fuel inside a side route
+    if (state.tutorial.active && !state.tutorial.collectedFuel) {
+      state.tutorial.enteredSideRoute = true;
+      state.tutorial.collectedFuel = true;
+      state.score += 150;
+      spawnPopup(can.x, can.y - 34, 'TUTORIAL FUEL +150', '#fde68a');
+    }
+
+    return {
+      credited: true,
+      canId: can.id,
+      cycleId: can.cycleId,
+      fuelDelta: state.fuel - fuelBefore,
+      scoreDelta: state.score - scoreBefore,
+    };
+  }
 
   // --------------------------------------------------------------------------
   // Geometry Helpers (Polyline Signed Distance)
@@ -979,6 +1105,7 @@
     score: 0,
     fuel: 100,
     fuelPickups: 0,
+    totalCredits: 0,
     sideRouteTime: 0,
     inSideRoute: false,
     currentSideRouteName: '',
@@ -1534,6 +1661,8 @@
       state: obj.state,
       active: obj.active,
       respawnTimer: obj.respawnTimer || 0,
+      cycleId: obj.cycleId || 1,
+      lastCreditedCycleId: obj.lastCreditedCycleId || 0,
     };
   }
 
@@ -1549,6 +1678,12 @@
       obj.active = r.active;
       if (typeof r.respawnTimer === 'number') {
         obj.respawnTimer = r.respawnTimer;
+      }
+      if (typeof r.cycleId === 'number') {
+        obj.cycleId = r.cycleId;
+      }
+      if (typeof r.lastCreditedCycleId === 'number') {
+        obj.lastCreditedCycleId = r.lastCreditedCycleId;
       }
     }
   }
@@ -1622,7 +1757,7 @@
     }));
   }
 
-  // Expose verification helpers for interactive objects, reset, and unified control actions
+  // Expose verification helpers for interactive objects, reset, unified controls & sprite-bound tests
   window.__FUEL_RUSH_GET_OBJECTS__ = exportInteractiveSummary;
   window.__FUEL_RUSH_RESET_OBJECTS__ = () => {
     resetInteractiveObjects();
@@ -1631,11 +1766,19 @@
   window.__FUEL_RUSH_DISPATCH_ACTION__ = dispatchAction;
   window.__FUEL_RUSH_DEMO_LEGAL_MOVE__ = demonstrateLegalMove;
   window.__FUEL_RUSH_CLEAR_HELD__ = clearHeldInputs;
+  window.__FUEL_RUSH_SPRITE_BOUNDS__ = {
+    CAR_BOUNDS,
+    FUEL_CAN_BOUNDS,
+    carOverlapsFuelCan,
+    carOverlapsCircle,
+    tryCollectFuelCan,
+  };
   window.__FUEL_RUSH_GET_CONTROLS__ = () => ({
     ...state.controls,
     heldActions: { ...state.controls.heldActions },
     preview: computeBalancePreview(),
     fuel: state.fuel,
+    totalCredits: state.totalCredits,
   });
 
   // --------------------------------------------------------------------------
@@ -1687,7 +1830,7 @@
       state.routeValves.push(valve);
       state.interactiveObjects.push(valve);
 
-      // 2. Fuel Cans (interactive pickups)
+      // 2. Fuel Cans (interactive pickups matching drawFuelCan sprite bounds)
       sr.fuelNodes.forEach((node, idx) => {
         const can = {
           id: `can_${state.level.code}_${sr.id}_${idx}`,
@@ -1696,13 +1839,15 @@
           routeName: sr.name,
           x: node.x,
           y: node.y,
-          shape: { type: 'circle', r: 20 },
+          shape: { type: 'rect', w: FUEL_CAN_BOUNDS.halfW * 2, h: FUEL_CAN_BOUNDS.halfH * 2 },
           amount: node.amount,
           bonus: node.bonus,
           state: 'idle',
           active: true,
           respawnTimer: 0,
           respawnDuration: 8.5,
+          cycleId: 1,
+          lastCreditedCycleId: 0,
         };
         can.reset = snapshotObjectReset(can);
         state.fuelCans.push(can);
@@ -1781,6 +1926,7 @@
     state.score = 0;
     state.fuel = 100;
     state.fuelPickups = 0;
+    state.totalCredits = 0;
     state.sideRouteTime = 0;
     state.inSideRoute = false;
     state.currentSideRouteName = '';
@@ -2195,7 +2341,7 @@
       return;
     }
 
-    // 6. Fuel can pickups, proximity selection & respawns (idle -> selected -> completed -> idle)
+    // 6. Fuel can pickups via EXACT sprite bounds (OBB vs AABB SAT) + double-credit guard
     for (const can of state.fuelCans) {
       if (!can.active) {
         can.respawnTimer -= dt;
@@ -2203,6 +2349,7 @@
           can.active = true;
           can.state = 'idle';
           can.respawnTimer = 0;
+          can.cycleId += 1;
         }
         continue;
       }
@@ -2214,40 +2361,22 @@
         can.state = 'idle';
       }
 
-      if (d <= 25) {
-        can.active = false;
-        can.state = 'completed';
-        can.respawnTimer = can.respawnDuration || 8.5;
-        state.fuel = Math.min(100, state.fuel + can.amount);
-        state.score += can.bonus;
-        state.fuelPickups += 1;
-        audio.fuelPickup();
-        spawnBurst(can.x, can.y, '#22c55e', 14, 150);
-        spawnPopup(can.x, can.y - 16, `+${can.amount} FUEL`, '#4ade80');
-
-        // Advance Tutorial Challenge Step 2 when grabbing fuel inside a side route
-        if (state.tutorial.active && !state.tutorial.collectedFuel) {
-          state.tutorial.enteredSideRoute = true;
-          state.tutorial.collectedFuel = true;
-          state.score += 150;
-          spawnPopup(can.x, can.y - 34, 'TUTORIAL FUEL +150', '#fde68a');
-        }
-      }
+      tryCollectFuelCan(car, can);
     }
 
-    // 7. Moving hazard barrier collisions (inactive later hazards do NOT collide)
+    // 7. Moving hazard barrier collisions via EXACT sprite bounds (inactive later hazards do NOT collide)
     for (const hz of state.hazards) {
       if (!hz.active) continue;
       const dx = car.x - hz.x;
       const dy = car.y - hz.y;
-      const minDist = hz.radius + 12;
+      const minDist = hz.radius + CAR_BOUNDS.halfWidth;
       const dist = Math.hypot(dx, dy);
 
       // Update idle/selected visual cue when approaching an active hazard gate
       if (dist < 64 && hz.state === 'idle') hz.state = 'selected';
       else if (dist >= 64 && hz.state === 'selected' && state.selectedObjectId !== hz.id) hz.state = 'idle';
 
-      if (dist < minDist && dist > 0.001) {
+      if (carOverlapsCircle(car, hz.x, hz.y, hz.radius) && dist > 0.001) {
         const nx = dx / dist;
         const ny = dy / dist;
         car.x = hz.x + nx * (minDist + 2);
