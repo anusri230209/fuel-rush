@@ -1,6 +1,6 @@
 /*
- * FUEL RUSH — G0555 / Fuel Routing / Step 09 of 20
- * Phase 9: Win/fail rule badges & explicit result reason box
+ * FUEL RUSH — G0555 / Fuel Routing / Step 16 of 20
+ * Phase 16: Success outline, invalid-action cue & prefers-reduced-motion support
  */
 
 :root {
@@ -964,6 +964,54 @@ kbd {
   font-size: 0.68rem;
   color: #9aa0ad;
   white-space: nowrap;
+}
+
+.fuel-track.cue-success {
+  border-color: #4ade80;
+  box-shadow: 0 0 0 2px rgba(74, 222, 128, 0.55);
+}
+
+.fuel-track.cue-invalid {
+  border-color: #fb7185;
+  box-shadow: 0 0 0 2px rgba(251, 113, 133, 0.65);
+  animation: cueShakeX 220ms ease-in-out;
+}
+
+.units-readout.cue-success {
+  background: rgba(20, 83, 45, 0.9);
+  border-color: #4ade80;
+  color: #dcfce7;
+}
+
+.units-readout.cue-invalid {
+  background: rgba(88, 18, 28, 0.94);
+  border-color: #fb7185;
+  color: #fecdd3;
+  animation: cueShakeX 220ms ease-in-out;
+}
+
+@keyframes cueShakeX {
+  0%, 100% { transform: translateX(0); }
+  25% { transform: translateX(-3px); }
+  50% { transform: translateX(3px); }
+  75% { transform: translateX(-2px); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
+
+  .fuel-fill.low,
+  .route-dot,
+  .fuel-track.cue-invalid,
+  .units-readout.cue-invalid {
+    animation: none !important;
+  }
 }
 
 @media (max-width: 1080px) {

@@ -3,7 +3,7 @@
  *  FUEL RUSH
  *  Project Code : G0555
  *  Theme        : Fuel Routing (optional dangerous side routes for fuel)
- *  Phase        : Phase 15 of 20 — Level 2 Goal (Mandatory Victory Check & Single Result)
+ *  Phase        : Phase 16 of 20 — Motion Feedback (Success Outline, Invalid Cue & Reduced Motion)
  * ============================================================================
  *
  *  20-PHASE ROADMAP (G0555 / fuel routing):
@@ -22,20 +22,8 @@
  *   13 [DONE] Hazard behaviour: warning / active / recovery windows for competing hazards & reset restore
  *   14 [DONE] Difficulty tuning: clean vs delayed run tuning in L2 limits; repeatable win route; L1 unchanged
  *   15 [DONE] Level 2 goal: mandatory victory conditions, near-win exact reason, single-result lock & retry test
- *   16 [NEXT] Pause / Restart / Menu state hardening
- *   05 [ ]    Fuel consumption model (throttle / idle / boost)
- *   06 [ ]    Fuel can spawn pacing & respawn feedback
- *   07 [ ]    Oil slick traction loss & skid particle polish
- *   08 [ ]    Moving hazard barriers & telegraphing warnings
- *   09 [ ]    Checkpoints, lap validation & split timer
- *   10 [ ]    Level 1 environmental storytelling (Canyon Bypass props)
- *   11 [ ]    Level 2 environmental storytelling (Night Refinery lights)
- *   12 [ ]    Headlight cones & twilight contrast pass
- *   13 [ ]    Risk-reward scoring combos & side-route bonuses
- *   14 [ ]    Low-fuel guidance indicator & critical warning cues
- *   15 [ ]    Audio engine (motor hum, boost, pickup, hazard SFX)
- *   16 [ ]    Pause / Restart / Menu state hardening
- *   17 [ ]    LocalStorage best time & high score persistence
+ *   16 [DONE] Motion feedback: success outline, invalid-action cue, aligned bounds & reduced-motion support
+ *   17 [NEXT] LocalStorage best time & high score persistence
  *   18 [ ]    Camera micro-shake, hit-stop & particle bursts
  *   19 [ ]    HUD responsiveness & accessibility polish
  *   20 [ ]    Final balancing, QA pass & release prep
@@ -74,6 +62,7 @@
     hudFrozenBadge: document.getElementById('hudFrozenBadge'),
     levelBadge: document.getElementById('levelBadge'),
     fuelText: document.getElementById('fuelText'),
+    fuelTrack: document.getElementById('fuelTrack'),
     fuelFill: document.getElementById('fuelFill'),
     fuelPreviewMarker: document.getElementById('fuelPreviewMarker'),
     goalText: document.getElementById('goalText'),
@@ -238,6 +227,67 @@
     return ddx * ddx + ddy * ddy <= r * r;
   }
 
+  // --------------------------------------------------------------------------
+  // PHASE 16: Reduced-Motion Preference & Success / Invalid Feedback Cues
+  // --------------------------------------------------------------------------
+  const reducedMotionMQ =
+    typeof window !== 'undefined' && typeof window.matchMedia === 'function'
+      ? window.matchMedia('(prefers-reduced-motion: reduce)')
+      : null;
+
+  let reducedMotionOverride = null; // null = follow OS media query
+
+  function isReducedMotion() {
+    if (reducedMotionOverride !== null) return !!reducedMotionOverride;
+    if (reducedMotionMQ && reducedMotionMQ.matches) return true;
+    if (typeof window !== 'undefined' && typeof window.matchMedia === 'function') {
+      return !!window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    }
+    return false;
+  }
+
+  function triggerFeedbackCue({ kind, x, y, shape = 'rect', hw = 14, hh = 10, angle = 0, label = '', duration = 0.55 } = {}) {
+    const reduced = isReducedMotion();
+    const cue = {
+      id: ++state.feedbackSeq,
+      kind: kind === 'invalid' ? 'invalid' : 'success',
+      x: typeof x === 'number' ? x : state.car.x,
+      y: typeof y === 'number' ? y : state.car.y,
+      shape,
+      hw,
+      hh,
+      angle,
+      label,
+      life: reduced ? Math.min(duration, 0.45) : duration,
+      maxLife: reduced ? Math.min(duration, 0.45) : duration,
+      reduced,
+    };
+    state.feedbackCues.push(cue);
+    state.lastFeedbackCue = { ...cue };
+
+    // Mirror cue onto fuel gauge & cost readout briefly
+    const cls = cue.kind === 'invalid' ? 'cue-invalid' : 'cue-success';
+    state.hudCueKind = cue.kind;
+    state.hudCueTimer = reduced ? 0.35 : 0.42;
+    if (ui.fuelTrack) {
+      ui.fuelTrack.classList.remove('cue-success', 'cue-invalid');
+      ui.fuelTrack.classList.add(cls);
+    }
+    if (ui.unitsCostReadout) {
+      ui.unitsCostReadout.classList.remove('cue-success', 'cue-invalid');
+      ui.unitsCostReadout.classList.add(cls);
+    }
+
+    if (cue.kind === 'invalid') {
+      // Distinct crisp micro-shake for invalid actions (suppressed under reduced motion)
+      triggerShake(5, 0.16);
+    } else if (!reduced) {
+      // Gentle positive fuel-pickup pulse on car silhouette (visual only — hitbox unchanged)
+      state.carPulseTimer = 0.32;
+    }
+    return cue;
+  }
+
   function tryCollectFuelCan(car, can) {
     // STRICT DOUBLE-CREDIT GUARD: each spawn cycle may credit AT MOST ONCE
     if (can.lastCreditedCycleId === can.cycleId) {
@@ -264,6 +314,18 @@
     audio.fuelPickup();
     spawnBurst(can.x, can.y, '#22c55e', 14, 150);
     spawnPopup(can.x, can.y - 16, `+${can.amount} FUEL`, '#4ade80');
+    // PHASE 16: Clear emerald success outline aligned EXACTLY to FUEL_CAN_BOUNDS
+    triggerFeedbackCue({
+      kind: 'success',
+      x: can.x,
+      y: can.y,
+      shape: 'rect',
+      hw: FUEL_CAN_BOUNDS.halfW,
+      hh: FUEL_CAN_BOUNDS.halfH,
+      angle: 0,
+      label: `+${can.amount}u`,
+      duration: 0.6,
+    });
 
     // Advance Tutorial Challenge Step 2 when grabbing fuel inside a side route
     if (state.tutorial.active && !state.tutorial.collectedFuel) {
@@ -1026,6 +1088,17 @@
         ? `RESERVE ${preview.reserveFloor}u FLOOR!`
         : `NEED ${effectiveCost}u FUEL`;
       spawnPopup(state.car.x, state.car.y - 22, errLabel, '#fb7185');
+      triggerFeedbackCue({
+        kind: 'invalid',
+        x: state.car.x,
+        y: state.car.y,
+        shape: 'rect',
+        hw: CAR_BOUNDS.halfLength,
+        hh: CAR_BOUNDS.halfWidth,
+        angle: state.car.angle,
+        label: errLabel,
+        duration: 0.55,
+      });
       audio.playTone(180, 110, 0.12, 'sawtooth', 0.05);
       return state.controls.lastDebit;
     }
@@ -1047,6 +1120,17 @@
       spawnBurst(state.car.x - fx * 14, state.car.y - fy * 14, '#fbbf24', 10, 120);
       const tag = preview.surcharge > 0 ? ` (+${preview.surcharge}u THREAT)` : '';
       spawnPopup(state.car.x, state.car.y - 22, `PULSE -${effectiveCost}u${tag} → ${Math.floor(state.fuel)}u`, '#fde68a');
+      triggerFeedbackCue({
+        kind: 'success',
+        x: state.car.x,
+        y: state.car.y,
+        shape: 'rect',
+        hw: CAR_BOUNDS.halfLength,
+        hh: CAR_BOUNDS.halfWidth,
+        angle: state.car.angle,
+        label: `-${effectiveCost}u`,
+        duration: 0.45,
+      });
       audio.playTone(260, 540, 0.14, 'triangle', 0.08);
     } else if (tx.actionId === 'fuel_scan') {
       // Prefer active fuel cans inside the currently selected side-route bay; fall back to globally nearest
@@ -1075,6 +1159,17 @@
         targetId = nearest.id;
         spawnBurst(nearest.x, nearest.y, '#38bdf8', 12, 125);
         spawnPopup(nearest.x, nearest.y - 18, `SCAN -${effectiveCost}u → ${Math.floor(state.fuel)}u`, '#7dd3fc');
+        triggerFeedbackCue({
+          kind: 'success',
+          x: nearest.x,
+          y: nearest.y,
+          shape: 'rect',
+          hw: FUEL_CAN_BOUNDS.halfW,
+          hh: FUEL_CAN_BOUNDS.halfH,
+          angle: 0,
+          label: `SCAN`,
+          duration: 0.5,
+        });
       } else {
         spawnPopup(state.car.x, state.car.y - 22, 'NO ACTIVE FUEL', '#cbd5e1');
       }
@@ -1122,6 +1217,17 @@
         ? `RESERVE ${preview.reserveFloor}u FLOOR!`
         : `NEED ${preview.cost}u FUEL`;
       spawnPopup(state.car.x, state.car.y - 22, errLabel, '#fb7185');
+      triggerFeedbackCue({
+        kind: 'invalid',
+        x: state.car.x,
+        y: state.car.y,
+        shape: 'rect',
+        hw: CAR_BOUNDS.halfLength,
+        hh: CAR_BOUNDS.halfWidth,
+        angle: state.car.angle,
+        label: errLabel,
+        duration: 0.55,
+      });
       audio.playTone(180, 110, 0.12, 'sawtooth', 0.05);
       updateHUD();
       return {
@@ -1362,6 +1468,12 @@
     interactiveObjects: [],
     particles: [],
     popups: [],
+    feedbackCues: [],
+    feedbackSeq: 0,
+    lastFeedbackCue: null,
+    carPulseTimer: 0,
+    hudCueKind: null,
+    hudCueTimer: 0,
   };
 
   // --------------------------------------------------------------------------
@@ -2067,6 +2179,26 @@
       resultReason: state.resultReason,
     }),
   };
+  window.__FUEL_RUSH_FEEDBACK__ = {
+    isReducedMotion,
+    setReducedMotionOverride: (val) => {
+      reducedMotionOverride = val === null || val === undefined ? null : !!val;
+      return isReducedMotion();
+    },
+    triggerFeedbackCue,
+    getCues: () => state.feedbackCues.map((c) => ({ ...c })),
+    getLastCue: () => (state.lastFeedbackCue ? { ...state.lastFeedbackCue } : null),
+    setFuelForTest: (val) => {
+      state.fuel = clamp(Number(val) || 0, 0, 100);
+      updateHUD();
+      return state.fuel;
+    },
+    collectCanForTest: (index = 0) => {
+      const can = state.fuelCans[index];
+      if (!can) return { credited: false, reason: 'missing_can' };
+      return tryCollectFuelCan({ x: can.x, y: can.y, angle: 0 }, can);
+    },
+  };
 
   // --------------------------------------------------------------------------
   // Reset / Initialize Level Entities
@@ -2281,6 +2413,13 @@
     state.particles = [];
     state.popups = [];
     state.pointerRipples = [];
+    state.feedbackCues = [];
+    state.lastFeedbackCue = null;
+    state.carPulseTimer = 0;
+    state.hudCueKind = null;
+    state.hudCueTimer = 0;
+    if (ui.fuelTrack) ui.fuelTrack.classList.remove('cue-success', 'cue-invalid');
+    if (ui.unitsCostReadout) ui.unitsCostReadout.classList.remove('cue-success', 'cue-invalid');
     state.pointer.down = false;
 
     // Update level pill visuals
@@ -2568,6 +2707,7 @@
   // Particle & Floating Popup Helpers
   // --------------------------------------------------------------------------
   function spawnBurst(x, y, color, count = 12, speed = 130) {
+    if (isReducedMotion()) return;
     for (let i = 0; i < count; i++) {
       const ang = (Math.PI * 2 * i) / count + Math.random() * 0.4;
       const mag = speed * (0.45 + Math.random() * 0.65);
@@ -2596,6 +2736,11 @@
   }
 
   function triggerShake(magnitude, duration) {
+    if (isReducedMotion()) {
+      state.shakeMag = 0;
+      state.shakeTime = 0;
+      return;
+    }
     state.shakeMag = Math.max(state.shakeMag, magnitude);
     state.shakeTime = Math.max(state.shakeTime, duration);
   }
@@ -2998,19 +3143,37 @@
   }
 
   function updateParticles(dt) {
+    const reduced = isReducedMotion();
     for (let i = state.particles.length - 1; i >= 0; i--) {
       const p = state.particles[i];
       p.life -= dt;
-      p.x += p.vx * dt;
-      p.y += p.vy * dt;
+      if (!reduced) {
+        p.x += p.vx * dt;
+        p.y += p.vy * dt;
+      }
       if (p.life <= 0) state.particles.splice(i, 1);
     }
 
     for (let i = state.popups.length - 1; i >= 0; i--) {
       const pop = state.popups[i];
       pop.life -= dt;
-      pop.y -= 34 * dt;
+      if (!reduced) pop.y -= 34 * dt;
       if (pop.life <= 0) state.popups.splice(i, 1);
+    }
+
+    // Decay Phase 16 success / invalid feedback cues & HUD highlight
+    for (let i = state.feedbackCues.length - 1; i >= 0; i--) {
+      state.feedbackCues[i].life -= dt;
+      if (state.feedbackCues[i].life <= 0) state.feedbackCues.splice(i, 1);
+    }
+    if (state.carPulseTimer > 0) state.carPulseTimer = Math.max(0, state.carPulseTimer - dt);
+    if (state.hudCueTimer > 0) {
+      state.hudCueTimer -= dt;
+      if (state.hudCueTimer <= 0) {
+        state.hudCueKind = null;
+        if (ui.fuelTrack) ui.fuelTrack.classList.remove('cue-success', 'cue-invalid');
+        if (ui.unitsCostReadout) ui.unitsCostReadout.classList.remove('cue-success', 'cue-invalid');
+      }
     }
   }
 
@@ -3299,7 +3462,9 @@
   }
 
   function drawFuelCan(can) {
-    const pulse = 0.88 + 0.16 * Math.sin(state.worldTime * 5.2 + can.x * 0.03);
+    // Visual pulse stays strictly decoupled from exact FUEL_CAN_BOUNDS collision shape!
+    const reduced = isReducedMotion();
+    const pulse = reduced ? 1.0 : 0.92 + 0.1 * Math.sin(state.worldTime * 5.2 + can.x * 0.03);
     ctx.save();
     ctx.translate(can.x, can.y);
 
@@ -3682,11 +3847,73 @@
     ctx.restore();
   }
 
+  function drawFeedbackCues() {
+    if (!state.feedbackCues.length) return;
+    const reduced = isReducedMotion();
+    for (const cue of state.feedbackCues) {
+      const progress = clamp(1 - cue.life / cue.maxLife, 0, 1);
+      const alpha = reduced ? 0.92 : clamp(cue.life / cue.maxLife, 0, 1);
+      const expand = reduced ? 2 : 1 + progress * 14;
+
+      ctx.save();
+      ctx.translate(cue.x, cue.y);
+      ctx.rotate(cue.angle || 0);
+      ctx.globalAlpha = alpha;
+
+      if (cue.kind === 'success') {
+        // Clear emerald success outline aligned to exact sprite bounds (hw, hh)
+        ctx.strokeStyle = '#4ade80';
+        ctx.lineWidth = 3;
+        ctx.beginPath();
+        ctx.roundRect(-cue.hw - 1, -cue.hh - 1, cue.hw * 2 + 2, cue.hh * 2 + 2, 4);
+        ctx.stroke();
+
+        // Outer animated halo ring (static under reduced motion)
+        ctx.strokeStyle = '#bbf7d0';
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        ctx.roundRect(
+          -cue.hw - expand,
+          -cue.hh - expand,
+          (cue.hw + expand) * 2,
+          (cue.hh + expand) * 2,
+          6
+        );
+        ctx.stroke();
+      } else {
+        // Distinct crimson dashed invalid-action outline + X cue
+        ctx.strokeStyle = '#fb7185';
+        ctx.lineWidth = 3;
+        ctx.setLineDash([5, 3]);
+        ctx.beginPath();
+        ctx.roundRect(
+          -cue.hw - 3 - (reduced ? 0 : Math.sin(progress * Math.PI * 6) * 2),
+          -cue.hh - 3,
+          (cue.hw + 3) * 2,
+          (cue.hh + 3) * 2,
+          4
+        );
+        ctx.stroke();
+        ctx.setLineDash([]);
+
+        // Bold X cross indicator
+        ctx.strokeStyle = '#fecdd3';
+        ctx.lineWidth = 2.6;
+        ctx.beginPath();
+        ctx.moveTo(-7, -7); ctx.lineTo(7, 7);
+        ctx.moveTo(7, -7); ctx.lineTo(-7, 7);
+        ctx.stroke();
+      }
+
+      ctx.restore();
+    }
+  }
+
   function render() {
     ctx.save();
 
-    // Apply micro screen shake on impact
-    if (state.shakeTime > 0) {
+    // Apply micro screen shake on impact (disabled automatically under reduced motion)
+    if (state.shakeTime > 0 && !isReducedMotion()) {
       const sx = (Math.random() - 0.5) * 2 * state.shakeMag;
       const sy = (Math.random() - 0.5) * 2 * state.shakeMag;
       ctx.translate(sx, sy);
@@ -3722,6 +3949,7 @@
 
     drawLowFuelGuide();
     drawCar();
+    drawFeedbackCues();
 
     // LAYER 4: Foreground Gantry Overpass
     drawForegroundLayer();
@@ -3888,7 +4116,7 @@
     });
   });
 
-  // Boot Phase 15 (Level 2 mandatory victory check + single-result lock) into live menu preview
+  // Boot Phase 16 (motion feedback, aligned success/invalid cues & reduced motion) into live menu preview
   loadLevel(0);
   showOverlay(ui.startOverlay);
   requestAnimationFrame(tick);
