@@ -3,7 +3,7 @@
  *  FUEL RUSH
  *  Project Code : G0555
  *  Theme        : Fuel Routing (optional dangerous side routes for fuel)
- *  Phase        : Phase 14 of 20 — Difficulty Tuning (Level 2 Config Limits)
+ *  Phase        : Phase 15 of 20 — Level 2 Goal (Mandatory Victory Check & Single Result)
  * ============================================================================
  *
  *  20-PHASE ROADMAP (G0555 / fuel routing):
@@ -21,7 +21,8 @@
  *   12 [DONE] Advanced rules: separate Level 2 constraints (reserve floor, +4u threat surcharge, camp surge drain)
  *   13 [DONE] Hazard behaviour: warning / active / recovery windows for competing hazards & reset restore
  *   14 [DONE] Difficulty tuning: clean vs delayed run tuning in L2 limits; repeatable win route; L1 unchanged
- *   15 [NEXT] Audio engine polish & feedback cues
+ *   15 [DONE] Level 2 goal: mandatory victory conditions, near-win exact reason, single-result lock & retry test
+ *   16 [NEXT] Pause / Restart / Menu state hardening
  *   05 [ ]    Fuel consumption model (throttle / idle / boost)
  *   06 [ ]    Fuel can spawn pacing & respawn feedback
  *   07 [ ]    Oil slick traction loss & skid particle polish
@@ -619,6 +620,7 @@
         maxConsecutiveMainSeconds: 5.0,// camping main highway past 5s triggers surge
         campSurgeExtraDrain: 2.1,      // Phase 14 tune #3: 1.8 -> 2.1 extra u/s drain
         sideRouteBonusMultiplier: 1.5, // rewards adapting into optional dangerous side routes
+        minFuelPickups: 2,             // Phase 15 mandatory goal: collect at least 2 side-route fuel cans
       },
       palette: {
         groundA: '#1d2430',
@@ -1300,6 +1302,8 @@
     hudSnapshot: null,
     resultOutcome: null,
     resultReason: '',
+    resultLocked: false,
+    resultCount: 0,
     lastResetSource: 'none',
     resetCount: 0,
     car: {
@@ -2052,6 +2056,17 @@
         y: h.y,
       })),
   };
+  window.__FUEL_RUSH_GOAL__ = {
+    evaluateVictoryConditions,
+    finishRace,
+    getResultLockState: () => ({
+      mode: state.mode,
+      resultLocked: state.resultLocked,
+      resultCount: state.resultCount,
+      resultOutcome: state.resultOutcome,
+      resultReason: state.resultReason,
+    }),
+  };
 
   // --------------------------------------------------------------------------
   // Reset / Initialize Level Entities
@@ -2255,6 +2270,8 @@
     state.hudSnapshot = null;
     state.resultOutcome = null;
     state.resultReason = '';
+    state.resultLocked = false;
+    state.resultCount = 0;
     if (ui.hudBar) ui.hudBar.classList.remove('frozen');
     if (ui.hudFrozenBadge) ui.hudFrozenBadge.classList.add('hidden');
     if (ui.resultReason) {
@@ -2333,6 +2350,8 @@
     state.hudSnapshot = null;
     state.resultOutcome = null;
     state.resultReason = '';
+    state.resultLocked = false;
+    state.resultCount = 0;
     startRace(nextIdx);
     return {
       ok: true,
@@ -2407,7 +2426,74 @@
     updateHUD();
   }
 
+  // --------------------------------------------------------------------------
+  // PHASE 15: Mandatory Final Victory Check (Level 2 requires ALL conditions)
+  // --------------------------------------------------------------------------
+  function evaluateVictoryConditions(allCheckpointsCleared = true) {
+    const level = state.level;
+    const limits = level.limits || null;
+    const missing = [];
+
+    const lapsComplete = state.lap >= level.targetLaps && allCheckpointsCleared;
+    if (!lapsComplete) {
+      missing.push(`completed ${state.lap}/${level.targetLaps} laps`);
+    }
+
+    if (state.fuel <= 0) {
+      missing.push('fuel tank hit 0%');
+    }
+
+    if (limits) {
+      const reqFuel = limits.minFuelPickups || 0;
+      if (state.fuelPickups < reqFuel) {
+        missing.push(`collected ${state.fuelPickups}/${reqFuel} required side-route fuel cans`);
+      }
+      if (state.sideRouteTime <= 0) {
+        missing.push('did not enter any dangerous side route');
+      }
+      if (state.fuel < (limits.reserveFloor || 0)) {
+        missing.push(`finished with ${Math.round(state.fuel)}% fuel (need ≥${limits.reserveFloor}% reserve)`);
+      }
+    }
+
+    const won = missing.length === 0;
+    const isNearWin = !won && lapsComplete && state.fuel > 0;
+    const reason = won
+      ? limits
+        ? `REASON: Cleared ${level.code} — ${level.targetLaps} laps, ${state.fuelPickups}/${limits.minFuelPickups} side-route cans, ${Math.round(state.fuel)}% fuel (≥${limits.reserveFloor}% reserve).`
+        : `REASON: Finished all ${level.targetLaps} laps through every checkpoint with ${Math.round(state.fuel)}% fuel left.`
+      : isNearWin
+        ? `REASON: Near win missed — ${missing.join('; ')}.`
+        : `REASON: ${missing.join('; ')}.`;
+
+    return {
+      won,
+      isNearWin,
+      missing,
+      reason,
+      conditions: {
+        lapsComplete,
+        fuelAboveZero: state.fuel > 0,
+        fuelPickupsMet: limits ? state.fuelPickups >= (limits.minFuelPickups || 0) : true,
+        sideRouteVisited: limits ? state.sideRouteTime > 0 : true,
+        reserveMet: limits ? state.fuel >= (limits.reserveFloor || 0) : true,
+      },
+    };
+  }
+
   function finishRace(won, customReason = '') {
+    // STRICT SINGLE-RESULT GUARD: guarantee only ONE result ever appears per run
+    if (state.resultLocked) {
+      return {
+        ok: false,
+        reason: 'result_already_shown',
+        resultCount: state.resultCount,
+        outcome: state.resultOutcome,
+      };
+    }
+    state.resultLocked = true;
+    state.resultCount += 1;
+
     state.mode = won ? 'win' : 'gameover';
     state.resultOutcome = won ? 'win' : 'fail';
     ui.pauseBtn.disabled = true;
@@ -2439,10 +2525,13 @@
       const reason =
         customReason ||
         `REASON: Fuel tank reached 0% on Lap ${state.lap}/${state.level.targetLaps} before crossing the finish line.`;
+      const isNearWin = reason.startsWith('REASON: Near win missed');
       state.resultReason = reason;
-      ui.resultEyebrow.textContent = 'TANK EMPTY';
-      ui.resultTitle.textContent = 'OUT OF FUEL';
-      ui.resultSub.textContent = 'Dive into the amber side routes to keep your engine alive.';
+      ui.resultEyebrow.textContent = isNearWin ? 'SO CLOSE — OBJECTIVE MISSED' : 'TANK EMPTY';
+      ui.resultTitle.textContent = isNearWin ? 'NEAR WIN — INCOMPLETE' : 'OUT OF FUEL';
+      ui.resultSub.textContent = isNearWin
+        ? 'Adapt into the side routes to hit every mandatory Level 2 target.'
+        : 'Dive into the amber side routes to keep your engine alive.';
       if (ui.resultReason) {
         ui.resultReason.textContent = reason;
         ui.resultReason.classList.remove('win');
@@ -2459,6 +2548,12 @@
     ui.resBest.textContent = best !== null ? formatTime(best) : '--';
     freezeHudOnCompletion(won ? 'win' : 'gameover');
     showOverlay(ui.resultOverlay);
+    return {
+      ok: true,
+      outcome: state.resultOutcome,
+      reason: state.resultReason,
+      resultCount: state.resultCount,
+    };
   }
 
   function toggleMute() {
@@ -2870,8 +2965,13 @@
     if (crossedLine && state.checkpointMask === allCheckpoints) {
       state.checkpointMask = 0;
       if (state.lap >= level.targetLaps) {
-        state.score += 500;
-        finishRace(true);
+        const verdict = evaluateVictoryConditions(true);
+        if (verdict.won) {
+          state.score += 500;
+          finishRace(true, verdict.reason);
+        } else {
+          finishRace(false, verdict.reason);
+        }
         return;
       } else {
         state.lap += 1;
@@ -3788,7 +3888,7 @@
     });
   });
 
-  // Boot Phase 14 (tuned Level 2 limits + untouched Level 1) into live menu preview
+  // Boot Phase 15 (Level 2 mandatory victory check + single-result lock) into live menu preview
   loadLevel(0);
   showOverlay(ui.startOverlay);
   requestAnimationFrame(tick);
