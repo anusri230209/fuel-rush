@@ -1,0 +1,170 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <!--
+    FUEL RUSH — G0555 / Fuel Routing / Step 01 of 20
+    Phase 1: Project setup, HTML5 Canvas shell, dual-level selector, working start flow
+  -->
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Fuel Rush — G0555 | Fuel Routing</title>
+  <link rel="stylesheet" href="style.css" />
+</head>
+<body>
+  <div id="app" class="app-shell">
+    <!-- Slim Top HUD Bar -->
+    <header class="hud-bar" aria-label="Game status">
+      <div class="hud-group hud-brand">
+        <span class="badge-code">G0555</span>
+        <span class="hud-title">FUEL RUSH</span>
+        <span id="levelBadge" class="badge-level">L1 • Canyon Bypass</span>
+      </div>
+
+      <div class="hud-group hud-metrics">
+        <div class="metric fuel-metric" aria-label="Fuel gauge">
+          <div class="metric-label">
+            <span>FUEL</span>
+            <span id="fuelText">100%</span>
+          </div>
+          <div class="fuel-track">
+            <div id="fuelFill" class="fuel-fill"></div>
+          </div>
+        </div>
+
+        <div class="metric">
+          <span class="metric-k">LAP</span>
+          <span id="lapText" class="metric-v">1/3</span>
+        </div>
+
+        <div class="metric">
+          <span class="metric-k">TIME</span>
+          <span id="timeText" class="metric-v">00:00.0</span>
+        </div>
+
+        <div class="metric">
+          <span class="metric-k">SCORE</span>
+          <span id="scoreText" class="metric-v">0</span>
+        </div>
+
+        <div class="metric">
+          <span class="metric-k">SPEED</span>
+          <span id="speedText" class="metric-v">0</span>
+        </div>
+      </div>
+
+      <div class="hud-group hud-actions">
+        <button id="muteBtn" class="icon-btn" type="button" title="Toggle Sound (M)" aria-label="Toggle Sound">SFX ON</button>
+        <button id="pauseBtn" class="icon-btn" type="button" title="Pause (P / Esc)" aria-label="Pause" disabled>PAUSE</button>
+        <button id="restartBtn" class="icon-btn" type="button" title="Restart Race (R)" aria-label="Restart" disabled>RESTART</button>
+      </div>
+    </header>
+
+    <!-- Single-Screen Canvas Stage -->
+    <main class="stage-wrap">
+      <div class="canvas-frame">
+        <canvas id="gameCanvas" width="1100" height="680" aria-label="Fuel Rush racing canvas"></canvas>
+
+        <!-- Dynamic floating route indicator -->
+        <div id="routeAlert" class="route-alert hidden" aria-live="polite">
+          <span class="route-dot"></span>
+          <span id="routeAlertText">SIDE ROUTE — DANGER</span>
+        </div>
+
+        <!-- START OVERLAY (Phase 1 Working Start) -->
+        <section id="startOverlay" class="overlay visible" aria-label="Start game">
+          <div class="overlay-card start-card">
+            <div class="eyebrow">G0555 &bull; FUEL ROUTING &bull; STEP 01 OF 20</div>
+            <h1 class="game-logo">FUEL<span>RUSH</span></h1>
+            <p class="tagline">
+              Stay fast on the main highway — or dive into narrow, hazard-filled
+              <strong>side routes</strong> to grab fuel before your tank runs dry.
+            </p>
+
+            <div class="level-select" role="group" aria-label="Select level">
+              <button type="button" class="level-pill active" data-level="0">
+                <span class="pill-num">LEVEL 1</span>
+                <span class="pill-name">Canyon Bypass</span>
+                <span class="pill-meta">Daylight &bull; 3 Laps &bull; Moderate Hazards</span>
+              </button>
+              <button type="button" class="level-pill" data-level="1">
+                <span class="pill-num">LEVEL 2</span>
+                <span class="pill-name">Night Refinery</span>
+                <span class="pill-meta">Twilight &bull; 3 Laps &bull; Tight Side Cuts</span>
+              </button>
+            </div>
+
+            <div class="cta-row">
+              <button id="startBtn" class="primary-btn" type="button">START RACE</button>
+            </div>
+
+            <div class="controls-legend" aria-label="Controls">
+              <span><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> or <kbd>&uarr;</kbd><kbd>&larr;</kbd><kbd>&darr;</kbd><kbd>&rarr;</kbd> Drive</span>
+              <span><kbd>Shift</kbd> Turbo Boost</span>
+              <span><kbd>P</kbd> Pause</span>
+              <span><kbd>R</kbd> Restart</span>
+            </div>
+          </div>
+        </section>
+
+        <!-- PAUSE OVERLAY -->
+        <section id="pauseOverlay" class="overlay" aria-label="Game paused">
+          <div class="overlay-card compact-card">
+            <div class="eyebrow">RACE PAUSED</div>
+            <h2 class="overlay-heading">Catch Your Breath</h2>
+            <p class="overlay-sub">Plan your next side-route fuel detour.</p>
+            <div class="cta-row">
+              <button id="resumeBtn" class="primary-btn" type="button">RESUME</button>
+              <button id="pauseRestartBtn" class="secondary-btn" type="button">RESTART</button>
+              <button id="pauseMenuBtn" class="secondary-btn" type="button">MENU</button>
+            </div>
+          </div>
+        </section>
+
+        <!-- END / RESULT OVERLAY -->
+        <section id="resultOverlay" class="overlay" aria-label="Race result">
+          <div class="overlay-card compact-card">
+            <div id="resultEyebrow" class="eyebrow">FINISH</div>
+            <h2 id="resultTitle" class="overlay-heading">LEVEL COMPLETE</h2>
+            <p id="resultSub" class="overlay-sub">Great routing.</p>
+
+            <div class="result-stats">
+              <div class="stat-box">
+                <span class="stat-k">TIME</span>
+                <span id="resTime" class="stat-v">00:00.0</span>
+              </div>
+              <div class="stat-box">
+                <span class="stat-k">SCORE</span>
+                <span id="resScore" class="stat-v">0</span>
+              </div>
+              <div class="stat-box">
+                <span class="stat-k">FUEL PICKUPS</span>
+                <span id="resFuelCount" class="stat-v">0</span>
+              </div>
+              <div class="stat-box">
+                <span class="stat-k">BEST TIME</span>
+                <span id="resBest" class="stat-v">--</span>
+              </div>
+            </div>
+
+            <div class="cta-row">
+              <button id="nextLevelBtn" class="primary-btn hidden" type="button">NEXT LEVEL</button>
+              <button id="retryBtn" class="primary-btn" type="button">RACE AGAIN</button>
+              <button id="resultMenuBtn" class="secondary-btn" type="button">LEVEL SELECT</button>
+            </div>
+          </div>
+        </section>
+      </div>
+    </main>
+
+    <!-- Slim Bottom Info Strip -->
+    <footer class="footer-strip">
+      <span><i class="swatch swatch-main"></i> Main Highway (Safe, No Fuel)</span>
+      <span><i class="swatch swatch-side"></i> Side Routes (Fuel Cans + Hazards)</span>
+      <span><i class="swatch swatch-oil"></i> Oil Slick</span>
+      <span class="footer-right">Phase 01 / 20 &bull; Vanilla JS &amp; HTML5 Canvas</span>
+    </footer>
+  </div>
+
+  <script src="game.js"></script>
+</body>
+</html>
